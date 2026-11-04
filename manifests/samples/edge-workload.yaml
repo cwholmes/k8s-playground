@@ -1,0 +1,77 @@
+apiVersion: apps.openyurt.io/v1beta1
+kind: YurtAppSet
+metadata:
+  name: edge-sensor-simulator
+  namespace: default
+spec:
+  Pools:
+    - edge-pool
+  workload:
+    workloadTemplate:
+      deploymentTemplate:
+        metadata:
+          labels:
+            app: edge-sensor-simulator
+        spec:
+          replicas: 1
+          selector:
+            matchLabels:
+              app: edge-sensor-simulator
+          template:
+            metadata:
+              labels:
+                app: edge-sensor-simulator
+            spec:
+              tolerations:
+                - key: node.openyurt.io/autonomy
+                  operator: Exists
+              containers:
+                - name: sensor
+                  image: curlimages/curl:8.10.1
+                  command:
+                    - /bin/sh
+                    - -c
+                    - |
+                      echo "Starting OpenYurt edge sensor on node ${NODE_NAME}..."
+                      while true; do
+                        TIMESTAMP=$(date +%s%N)
+                        PAYLOAD=$(cat <<EOF
+                      {
+                        "resourceLogs": [{
+                          "resource": {
+                            "attributes": [
+                              {"key": "service.name", "value": {"stringValue": "edge-sensor-simulator"}},
+                              {"key": "k8s.node.name", "value": {"stringValue": "${NODE_NAME}"}},
+                              {"key": "openyurt.pool", "value": {"stringValue": "edge-pool"}}
+                            ]
+                          },
+                          "scopeLogs": [{
+                            "scope": {"name": "edge.sensor"},
+                            "logRecords": [{
+                              "timeUnixNano": "${TIMESTAMP}",
+                              "severityNumber": 9,
+                              "severityText": "INFO",
+                              "body": {"stringValue": "Edge sensor heartbeat from OpenYurt node ${NODE_NAME}"}
+                            }]
+                          }]
+                        }]
+                      }
+                      EOF
+                      )
+                        curl -sS -X POST "http://otel-collector-opentelemetry-collector.observability.svc.cluster.local:4318/v1/logs" \
+                          -H "Content-Type: application/json" \
+                          -d "${PAYLOAD}" >/dev/null 2>&1 || true
+                        sleep 15
+                      done
+                  env:
+                    - name: NODE_NAME
+                      valueFrom:
+                        fieldRef:
+                          fieldPath: spec.nodeName
+                  resources:
+                    requests:
+                      cpu: 20m
+                      memory: 32Mi
+                    limits:
+                      cpu: 100m
+                      memory: 64Mi

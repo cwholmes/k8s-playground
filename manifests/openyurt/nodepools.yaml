@@ -1,0 +1,23 @@
+apiVersion: apps.openyurt.io/v1beta1
+kind: NodePool
+metadata:
+  name: cloud-pool
+spec:
+  type: Cloud
+  labels:
+    openyurt.io/nodepool-type: cloud
+    workload-tier: cloud
+  annotations:
+    description: "Central cloud cluster worker nodes"
+---
+apiVersion: apps.openyurt.io/v1beta1
+kind: NodePool
+metadata:
+  name: edge-pool
+spec:
+  type: Edge
+  labels:
+    openyurt.io/nodepool-type: edge
+    workload-tier: edge
+  annotations:
+    description: "Default OpenYurt edge node pool"

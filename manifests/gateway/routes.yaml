@@ -1,0 +1,112 @@
+# HTTPRoute for Grafana (LGTM UI)
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: grafana-route
+  namespace: observability
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: istio-ingress
+      sectionName: http
+  hostnames:
+    - "grafana.127.0.0.1.nip.io"
+    - "grafana.localhost"
+    - "grafana.local"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: otel-lgtm
+          port: 3000
+---
+# HTTPRoute for OpenBao (Secrets & PKI Management UI/API)
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: openbao-route
+  namespace: openbao
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: istio-ingress
+      sectionName: http
+  hostnames:
+    - "openbao.127.0.0.1.nip.io"
+    - "openbao.localhost"
+    - "openbao.local"
+    - "bao.127.0.0.1.nip.io"
+    - "bao.localhost"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: openbao
+          port: 8200
+---
+# HTTPRoute for OTel Collector (OTLP/HTTP ingestion on port 80 via Host header AND dedicated port 4318)
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: otel-collector-http-route
+  namespace: observability
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: istio-ingress
+      sectionName: http
+    - name: main-gateway
+      namespace: istio-ingress
+      sectionName: otlp-http
+  hostnames:
+    - "otel.127.0.0.1.nip.io"
+    - "otel.localhost"
+    - "otel.local"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: otel-collector-opentelemetry-collector
+          port: 4318
+---
+# Catch-all OTLP HTTP route on port 4318 (allows edge nodes to push without custom Host header)
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: otel-collector-otlp-http-direct
+  namespace: observability
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: istio-ingress
+      sectionName: otlp-http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/
+      backendRefs:
+        - name: otel-collector-opentelemetry-collector
+          port: 4318
+---
+# GRPCRoute for OTel Collector (OTLP/gRPC ingestion on port 4317)
+apiVersion: gateway.networking.k8s.io/v1
+kind: GRPCRoute
+metadata:
+  name: otel-collector-grpc-route
+  namespace: observability
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: istio-ingress
+      sectionName: otlp-grpc
+  rules:
+    - backendRefs:
+        - name: otel-collector-opentelemetry-collector
+          port: 4317

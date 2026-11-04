@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+#MISE description="Display the status of the main cluster, OpenYurt NodePools, edge nodes, and core services"
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=../scripts/lib/common.sh
+source "${REPO_ROOT}/scripts/lib/common.sh"
+
+require_tools kubectl
+
+log_info "=== Cluster Nodes & OpenYurt Roles ==="
+kctl get nodes -o wide -L openyurt.io/is-edge-worker,apps.openyurt.io/desired-nodepool,workload-tier
+
+echo ""
+log_info "=== OpenYurt NodePools ==="
+kctl get nodepools -o wide || true
+
+echo ""
+log_info "=== Kubernetes Gateway & Routes ==="
+kctl get gateway -n istio-ingress
+kctl get httproute,grpcroute -A
+
+echo ""
+log_info "=== Core Services & Workloads ==="
+kctl get pods -n istio-system
+kctl get pods -n istio-ingress
+kctl get pods -n openbao
+kctl get pods -n observability -o wide
+kctl get pods -n kube-system -l "app.kubernetes.io/name=yurt-manager" -o wide
+kctl get pods -n kube-system -l "k8s-app=yurthub" -o wide

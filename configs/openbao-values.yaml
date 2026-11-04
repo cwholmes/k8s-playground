@@ -1,0 +1,29 @@
+global:
+  enabled: true
+  tlsDisable: true
+
+injector:
+  enabled: true
+  nodeSelector:
+    openyurt.io/is-edge-worker: "false"
+
+server:
+  nodeSelector:
+    openyurt.io/is-edge-worker: "false"
+  dev:
+    enabled: true
+    devRootToken: "root"
+  ui:
+    enabled: true
+  service:
+    enabled: true
+    type: ClusterIP
+    port: 8200
+    targetPort: 8200
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
