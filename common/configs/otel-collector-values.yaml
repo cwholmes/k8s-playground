@@ -5,7 +5,7 @@ image:
   repository: otel/opentelemetry-collector-contrib
 
 nodeSelector:
-  openyurt.io/is-edge-worker: "false"
+  workload-tier: "cloud"
 
 ports:
   otlp:

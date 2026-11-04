@@ -5,11 +5,11 @@ global:
 injector:
   enabled: true
   nodeSelector:
-    openyurt.io/is-edge-worker: "false"
+    workload-tier: "cloud"
 
 server:
   nodeSelector:
-    openyurt.io/is-edge-worker: "false"
+    workload-tier: "cloud"
   dev:
     enabled: true
     devRootToken: "root"

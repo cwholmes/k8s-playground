@@ -1,0 +1,138 @@
+# Sample OpenYurt Edge Device & Device Driver Workload (YurtAppSet)
+# Demonstrates onboarding and simulating an industrial Modbus/MQTT temperature sensor
+# bound to an OpenYurt NodePool and streaming OTLP device telemetry via the local Edge OTel Agent.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: edge-device-profile-thermostat
+  namespace: default
+  labels:
+    iot.openyurt.io/device-profile: industrial-thermostat-v1
+    openyurt.io/device-protocol: modbus-tcp
+data:
+  device-profile.yaml: |
+    name: "industrial-thermostat-v1"
+    manufacturer: "OpenYurt-Edge-Lab"
+    model: "TH-4000"
+    labels:
+      - "modbus"
+      - "temperature"
+      - "humidity"
+    deviceResources:
+      - name: "TemperatureCelsius"
+        description: "Ambient temperature reading in Celsius"
+        properties:
+          valueType: "Float32"
+          readWrite: "R"
+          units: "C"
+      - name: "TargetSetpointCelsius"
+        description: "Target temperature setpoint in Celsius"
+        properties:
+          valueType: "Float32"
+          readWrite: "RW"
+          units: "C"
+          defaultValue: "22.0"
+---
+apiVersion: apps.openyurt.io/v1beta1
+kind: YurtAppSet
+metadata:
+  name: edge-device-thermostat
+  namespace: default
+  labels:
+    iot.openyurt.io/device-service: modbus-thermostat-driver
+spec:
+  Pools:
+    - edge-pool
+  workload:
+    workloadTemplate:
+      deploymentTemplate:
+        metadata:
+          labels:
+            app: edge-device-thermostat
+            iot.openyurt.io/device-type: thermostat
+        spec:
+          replicas: 1
+          selector:
+            matchLabels:
+              app: edge-device-thermostat
+          template:
+            metadata:
+              labels:
+                app: edge-device-thermostat
+                iot.openyurt.io/device-type: thermostat
+            spec:
+              tolerations:
+                - key: node.openyurt.io/autonomy
+                  operator: Exists
+              containers:
+                - name: device-driver
+                  image: curlimages/curl:8.10.1
+                  command:
+                    - /bin/sh
+                    - -c
+                    - |
+                      echo "Starting OpenYurt Edge Device Driver (TH-4000) on node ${NODE_NAME}..."
+                      while true; do
+                        TIMESTAMP=$(date +%s%N)
+                        PAYLOAD=$(cat <<EOF
+                      {
+                        "resourceMetrics": [{
+                          "resource": {
+                            "attributes": [
+                              {"key": "service.name", "value": {"stringValue": "edge-device-thermostat"}},
+                              {"key": "device.id", "value": {"stringValue": "thermostat-${NODE_NAME}"}},
+                              {"key": "device.model", "value": {"stringValue": "TH-4000"}},
+                              {"key": "k8s.node.name", "value": {"stringValue": "${NODE_NAME}"}},
+                              {"key": "openyurt.pool", "value": {"stringValue": "edge-pool"}}
+                            ]
+                          },
+                          "scopeMetrics": [{
+                            "scope": {"name": "iot.openyurt.device.driver"},
+                            "metrics": [{
+                              "name": "edge.device.temperature.celsius",
+                              "unit": "C",
+                              "gauge": {
+                                "dataPoints": [{
+                                  "timeUnixNano": "${TIMESTAMP}",
+                                  "asDouble": 22.5
+                                }]
+                              }
+                            }]
+                          }]
+                        }]
+                      }
+                      EOF
+                      )
+                        # Push device metrics to local Edge OTel Agent (hostPort 14318) with fallback to central collector
+                        curl -sS -X POST "http://${HOST_IP}:14318/v1/metrics" \
+                          -H "Content-Type: application/json" \
+                          -d "${PAYLOAD}" >/dev/null 2>&1 || \
+                        curl -sS -X POST "http://otel-collector-opentelemetry-collector.observability.svc.cluster.local:4318/v1/metrics" \
+                          -H "Content-Type: application/json" \
+                          -d "${PAYLOAD}" >/dev/null 2>&1 || true
+                        sleep 15
+                      done
+                  env:
+                    - name: NODE_NAME
+                      valueFrom:
+                        fieldRef:
+                          fieldPath: spec.nodeName
+                    - name: HOST_IP
+                      valueFrom:
+                        fieldRef:
+                          fieldPath: status.hostIP
+                  volumeMounts:
+                    - name: device-profile
+                      mountPath: /etc/openyurt/device-profile
+                      readOnly: true
+                  resources:
+                    requests:
+                      cpu: 20m
+                      memory: 32Mi
+                    limits:
+                      cpu: 100m
+                      memory: 64Mi
+              volumes:
+                - name: device-profile
+                  configMap:
+                    name: edge-device-profile-thermostat

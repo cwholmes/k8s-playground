@@ -1,27 +1,29 @@
 # Kubernetes Cloud-Edge Playground (`k8s-playground`)
 
-A local cloud-edge Kubernetes testing environment built on **kind**, **OpenYurt**, **Istio (Kubernetes Gateway API)**, **OpenBao**, **OpenTelemetry Collector**, and the **Grafana LGTM** observability stack—orchestrated with **[mise](https://mise.jdx.dev/)** and **`mise-tasks`**.
+A modular local cloud-edge Kubernetes testing environment built on **kind**, **Istio (Kubernetes Gateway API)**, **OpenBao**, **OpenTelemetry Collector**, and the **Grafana LGTM** observability stack—orchestrated with **[mise](https://mise.jdx.dev/)** and **`mise-tasks`**.
+
+The playground separates common cloud platform services (`common/`) from pluggable edge orchestration profiles (such as [`openyurt/`](openyurt/README.md)), allowing multiple edge architectures to share a unified cloud control plane, ingress gateway, secrets manager, and observability pipeline.
 
 ---
 
 ## Architecture Overview
 
-The setup models a hybrid **Cloud + Edge** Kubernetes topology:
+The environment models a hybrid **Cloud + Edge** Kubernetes topology:
 
 1. **Main Cloud Cluster (`k8s-main`)**:
-   - Runs the Kubernetes control plane and cloud worker node(s) (`cloud-pool`).
-   - Hosts core platform and control services pinned to cloud nodes (`openyurt.io/is-edge-worker=false`):
+   - Runs the Kubernetes control plane and cloud worker node(s) (`workload-tier=cloud`).
+   - Hosts core cloud platform and control services pinned to cloud nodes (`workload-tier: "cloud"`):
      - **Istio + Kubernetes Gateway API**: Ingress gateway exposing HTTP (`8080`), HTTPS (`8443`), OTLP gRPC (`4317`), and OTLP HTTP (`4318`) to the host and external edge networks.
      - **OpenBao**: Secrets and PKI management (`openbao` namespace) exposed via `HTTPRoute` and pre-seeded with sample edge configuration secrets.
      - **Grafana LGTM (`grafana/otel-lgtm`)**: Unified observability backend providing **L**oki (logs), **G**rafana (dashboards), **T**empo (traces), and **M**imir/Prometheus (metrics).
      - **Central OpenTelemetry Collector**: Receives OTLP telemetry (gRPC & HTTP) from both cluster-internal services and remote/edge agents, enriches telemetry attributes, and exports pipelines to the Grafana LGTM backend.
-     - **OpenYurt Control Plane (`yurt-manager`)**: Manages `NodePool`s (`cloud-pool`, `edge-pool`), edge workload controllers (`YurtAppSet`, `YurtStaticSet`), and edge node autonomy lifecycles.
+     - **Edge Orchestration Control Plane**: Installed according to the selected edge deployment profile to manage edge node lifecycles, logical edge node groups/pools, edge workload controllers, and cloud-edge connectivity.
 2. **Edge Nodes (`k8s-main-edge-N`)**:
-   - Dynamically provisioned worker node containers attached to the cluster via `mise run add-edge`.
-   - Managed by **OpenYurt**:
-     - Runs **YurtHub** (`127.0.0.1:10261`) as a static pod on each edge node to proxy and locally cache API server responses (`/var/lib/yurthub`), enabling **edge node autonomy** (`node.openyurt.io/autonomy=true`) during cloud-edge network partitions.
-     - Organized into logical **OpenYurt `NodePool`s** (default: `edge-pool`, or custom pools like `factory-floor`, `retail-store`).
-     - Automatically runs the **Edge OpenTelemetry Agent** (`DaemonSet` in `observability`) to scrape edge node host metrics and forward edge workload telemetry to the central collector.
+   - Dynamically provisioned worker node containers (`workload-tier=edge`) attached to the cluster via `mise run add-edge`.
+   - Managed by the active edge deployment profile:
+     - Runs a local edge proxy/cache component to maintain **edge node autonomy** during cloud-edge network partitions.
+     - Organized into logical edge pools/groups (e.g., `edge-pool`, `factory-pool`, `retail-pool`) for multi-site workload targeting and device management.
+     - Automatically runs an **Edge OpenTelemetry Agent** (`DaemonSet` in `observability`) to scrape edge node host metrics, collect local workload/device telemetry, and forward OTLP signals to the central collector.
 
 ### Topology Diagram
 
@@ -34,10 +36,10 @@ flowchart TB
   subgraph CloudCluster["Main Kubernetes Cluster (kind: k8s-main)"]
     subgraph ControlPlane["Control Plane"]
       APIServer["kube-apiserver"]
-      YurtMgr["OpenYurt yurt-manager"]
+      EdgeCtrl["Edge Control Plane\n(Profile-Specific)"]
     end
 
-    subgraph CloudPool["OpenYurt NodePool: cloud-pool (openyurt.io/is-edge-worker=false)"]
+    subgraph CloudTier["Cloud Worker Tier (workload-tier=cloud)"]
       Gateway["Istio K8s Gateway\n(main-gateway)"]
       OpenBao["OpenBao\n(Secrets & PKI)"]
       OTelCentral["Central OTel Collector\n(OTLP gRPC 4317 / HTTP 4318)"]
@@ -45,17 +47,17 @@ flowchart TB
     end
   end
 
-  subgraph EdgePool["OpenYurt NodePool: edge-pool (openyurt.io/is-edge-worker=true)"]
+  subgraph EdgeTier["Edge Worker Tier (workload-tier=edge)"]
     subgraph EdgeNode1["Edge Node 1 (k8s-main-edge-1)"]
-      YurtHub1["YurtHub Proxy & Local Cache\n(Node Autonomy)"]
+      EdgeAgent1["Edge Autonomy Proxy & Cache"]
       EdgeOTel1["Edge OTel Agent\n(DaemonSet)"]
-      EdgeApp1["Edge Workloads\n(YurtAppSet)"]
+      EdgeApp1["Edge Workloads & Device Drivers"]
     end
 
     subgraph EdgeNodeN["Edge Node N (k8s-main-edge-N)"]
-      YurtHubN["YurtHub Proxy & Local Cache\n(Node Autonomy)"]
+      EdgeAgentN["Edge Autonomy Proxy & Cache"]
       EdgeOTelN["Edge OTel Agent\n(DaemonSet)"]
-      EdgeAppN["Edge Workloads\n(YurtAppSet)"]
+      EdgeAppN["Edge Workloads & Device Drivers"]
     end
   end
 
@@ -65,9 +67,9 @@ flowchart TB
   Gateway -->|"HTTPRoute / GRPCRoute"| OTelCentral
   OTelCentral -->|"OTLP Export"| LGTM
 
-  YurtHub1 <-->|"Proxies & Caches"| APIServer
-  YurtHubN <-->|"Proxies & Caches"| APIServer
-  YurtMgr -->|"Reconciles NodePools & YurtAppSets"| APIServer
+  EdgeAgent1 <-->|"Proxies & Caches"| APIServer
+  EdgeAgentN <-->|"Proxies & Caches"| APIServer
+  EdgeCtrl -->|"Reconciles Edge Nodes & Workloads"| APIServer
 
   EdgeApp1 -->|"Telemetry"| EdgeOTel1
   EdgeAppN -->|"Telemetry"| EdgeOTelN
@@ -85,17 +87,16 @@ sequenceDiagram
   participant Runtime as Docker / Podman
   participant CP as Main Control Plane
   participant Edge as New Edge Node
-  participant Yurt as OpenYurt (yurt-manager)
+  participant EdgeCtrl as Edge Control Plane
 
-  User->>Task: mise run add-edge -- --name edge-1 --pool edge-pool
-  Task->>CP: Ensure OpenYurt NodePool 'edge-pool' exists
+  User->>Task: mise run add-edge -- --profile <profile> --name edge-1 --pool edge-pool
+  Task->>CP: Ensure target edge pool/group 'edge-pool' exists
   Task->>Runtime: Launch kindest/node container on 'kind' network
-  Task->>CP: kubeadm token create + CA cert hash discovery
-  Task->>Edge: kubeadm join with edge labels & desired-nodepool
+  Task->>CP: Generate bootstrap token & CA cert hash
+  Task->>Edge: Join node to cluster with edge tier & pool labels
   Edge->>CP: Register Node & wait for Ready
-  Task->>Edge: Deploy OpenYurt YurtHub static pod (/etc/kubernetes/manifests/yurthub.yaml)
-  Task->>CP: Annotate node with node.openyurt.io/autonomy=true
-  Yurt->>CP: Assign node to NodePool & schedule edge DaemonSets / YurtAppSets
+  Task->>Edge: Configure profile-specific edge proxy/agent & autonomy
+  EdgeCtrl->>CP: Assign node to edge pool & schedule edge DaemonSets / workloads
 ```
 
 ---
@@ -104,34 +105,47 @@ sequenceDiagram
 
 ```text
 .
-├── mise.toml                          # Tool versions (kubectl, helm, kind, istioctl, jq, yq) & env vars
-├── mise-tasks/                        # Executable mise tasks
-│   ├── setup-main                     # Provision main cluster + Istio Gateway, OpenBao, LGTM, OTel, OpenYurt
-│   ├── add-edge                       # Provision and join an OpenYurt edge node to the main cluster
-│   ├── remove-edge                    # Drain and remove an OpenYurt edge node
-│   ├── status                         # Inspect cluster nodes, NodePools, Gateway routes, and pods
-│   ├── test                           # Run end-to-end tests across Gateway, OpenBao, OTel, LGTM, and Edge
+├── mise.toml                          # Tool versions (kubectl, helm, kind, istioctl, jq, yq) & default env vars
+├── mise.openyurt.toml                 # Mise environment profile for OpenYurt (`mise -P openyurt ...`)
+├── mise-tasks/                        # Executable mise tasks accepting --profile / --type
+│   ├── setup-main                     # Provision main cluster + common cloud stack + profile edge control plane
+│   ├── add-edge                       # Provision and join an edge node using the selected profile
+│   ├── remove-edge                    # Drain and remove an edge node
+│   ├── status                         # Inspect cluster nodes, Gateway routes, common services, and edge status
+│   ├── test                           # Run end-to-end verification across common services and edge workloads
 │   └── teardown                       # Remove all edge nodes and delete the main kind cluster
 ├── scripts/
 │   └── lib/
-│       └── common.sh                  # Shared logging, container runtime detection (Docker/Podman), kubectl helpers
-├── configs/
-│   ├── kind-main.yaml                 # Kind cluster config with Gateway port mappings & kubeadm patches
-│   ├── openbao-values.yaml            # Helm values for OpenBao
-│   ├── otel-collector-values.yaml     # Helm values for central OpenTelemetry Collector
-│   └── openyurt-values.yaml           # Helm values for OpenYurt yurt-manager
-└── manifests/
-    ├── gateway/
-    │   ├── gateway.yaml               # Kubernetes Gateway API Gateway & ReferenceGrants
-    │   └── routes.yaml                # HTTPRoutes & GRPCRoutes for Grafana, OpenBao, and OTel Collector
-    ├── lgtm/
-    │   └── otel-lgtm.yaml             # Grafana LGTM all-in-one deployment & service
-    ├── openyurt/
-    │   ├── nodepools.yaml             # Default OpenYurt NodePools (cloud-pool, edge-pool)
-    │   └── edge-otel-agent.yaml       # Edge OTel Collector DaemonSet for edge nodes
-    └── samples/
-        └── edge-workload.yaml         # Sample OpenYurt YurtAppSet edge telemetry generator
+│       └── common.sh                  # Shared logging, deployment profile validation, runtime detection, kubectl helpers
+├── common/                            # Shared main cluster cloud platform components
+│   ├── configs/
+│   │   ├── kind-main.yaml             # Kind cluster config with Gateway port mappings & cloud node labels
+│   │   ├── openbao-values.yaml        # Helm values for OpenBao
+│   │   └── otel-collector-values.yaml # Helm values for central OpenTelemetry Collector
+│   ├── manifests/
+│   │   ├── gateway/
+│   │   │   ├── gateway.yaml           # Kubernetes Gateway API Gateway & ReferenceGrants
+│   │   │   └── routes.yaml            # HTTPRoutes & GRPCRoutes for Grafana, OpenBao, and OTel Collector
+│   │   └── lgtm/
+│   │       └── otel-lgtm.yaml         # Grafana LGTM all-in-one deployment & service
+│   └── scripts/
+│       ├── setup-main.sh              # Deploys the kind cluster and common cloud services
+│       ├── status.sh                  # Displays common cluster and gateway status
+│       ├── test.sh                    # Verifies Grafana, OpenBao, and OTel ingestion via the Gateway
+│       └── teardown.sh                # Cleans up edge containers and deletes the main kind cluster
+└── openyurt/                          # OpenYurt edge deployment profile (configs, manifests, scripts, README)
+    └── README.md                      # Detailed guide on OpenYurt architecture, components, nodes, and devices
 ```
+
+---
+
+## Edge Deployment Profiles
+
+The scripts and `mise` tasks accept a deployment profile/type parameter (`--profile <profile>` or `--type <type>`, or via `mise -P <profile>`).
+
+| Profile / Type | Folder | Documentation | Status |
+| :--- | :--- | :--- | :--- |
+| **`openyurt`** (default) | [`openyurt/`](openyurt/) | [OpenYurt Architecture & Usage Guide](openyurt/README.md) | Supported |
 
 ---
 
@@ -157,42 +171,46 @@ mise tasks
 
 ## Usage Guide
 
+All tasks support selecting the edge deployment profile via `--profile <profile>` (or `--type <type>`), or by activating a `mise` profile (`mise -P <profile> run <task>`).
+
 ### 1. Setup the Main Cluster
 
-Run the `setup-main` task to create the `k8s-main` cluster and install the Istio Kubernetes Gateway, OpenBao, Grafana LGTM, OpenTelemetry Collector, and OpenYurt control plane:
+Run the `setup-main` task to create the `k8s-main` cluster, install the common cloud services (`common/`), and deploy the selected edge control plane:
 
 ```bash
-mise run setup-main
+mise run setup-main -- --profile openyurt
 ```
 
-### 2. Add OpenYurt Edge Nodes
+*(Or using the `mise` profile flag: `mise -P openyurt run setup-main`)*
 
-Add an edge node with automatic naming (`k8s-main-edge-1`, `k8s-main-edge-2`, ...) in the default `edge-pool`:
+### 2. Add Edge Nodes
+
+Add an edge node using the selected profile with automatic naming (`k8s-main-edge-1`, `k8s-main-edge-2`, ...) in the default `edge-pool`:
 
 ```bash
-mise run add-edge
+mise run add-edge -- --profile openyurt
 ```
 
-Or specify a custom node name, custom OpenYurt `NodePool` (created automatically if it does not exist), and autonomy setting:
+Or specify a custom node name, custom edge pool, and autonomy setting:
 
 ```bash
-mise run add-edge -- --name edge-factory-1 --pool factory-pool --autonomy true
+mise run add-edge -- --profile openyurt --name edge-factory-1 --pool factory-pool --autonomy true
 ```
 
 ### 3. Check Cluster & Edge Status
 
-Inspect all nodes, OpenYurt `NodePool` memberships, Gateway routes, and component pods:
+Inspect all nodes, edge pools, Gateway routes, and component pods:
 
 ```bash
-mise run status
+mise run status -- --profile openyurt
 ```
 
 ### 4. Run End-to-End Verification
 
-Deploy the sample OpenYurt `YurtAppSet` (`edge-sensor-simulator`) onto the edge pool and verify Grafana, OpenBao, and OTel trace ingestion through the Istio Gateway:
+Deploy the sample edge workload onto the edge pool and verify Grafana, OpenBao, and OTel trace ingestion through the Istio Gateway:
 
 ```bash
-mise run test
+mise run test -- --profile openyurt
 ```
 
 ### 5. Remove an Edge Node
@@ -200,7 +218,7 @@ mise run test
 Drain and remove a specific edge node from the cluster:
 
 ```bash
-mise run remove-edge -- --name edge-factory-1
+mise run remove-edge -- --profile openyurt --name edge-factory-1
 ```
 
 ### 6. Tear Down the Environment
@@ -208,14 +226,14 @@ mise run remove-edge -- --name edge-factory-1
 Delete all edge node containers and tear down the main `kind` cluster:
 
 ```bash
-mise run teardown
+mise run teardown -- --profile openyurt
 ```
 
 ---
 
 ## Gateway Endpoints & Access Table
 
-All core services are exposed through the **Istio Kubernetes Gateway** (`main-gateway` in `istio-ingress`). The `*.127.0.0.1.nip.io` hostnames resolve automatically to `127.0.0.1` without modifying `/etc/hosts`.
+All core cloud services are exposed through the **Istio Kubernetes Gateway** (`main-gateway` in `istio-ingress`). The `*.127.0.0.1.nip.io` hostnames resolve automatically to `127.0.0.1` without modifying `/etc/hosts`.
 
 | Service | Protocol / Route | URL / Endpoint | Credentials / Notes |
 | :--- | :--- | :--- | :--- |
@@ -224,19 +242,3 @@ All core services are exposed through the **Istio Kubernetes Gateway** (`main-ga
 | **OTel Collector (HTTP via Host)** | `HTTPRoute` (`:8080`) | `http://otel.127.0.0.1.nip.io:8080/v1/traces` | Accepts `/v1/traces`, `/v1/metrics`, `/v1/logs` |
 | **OTel Collector (Direct OTLP/HTTP)** | `HTTPRoute` (`:4318`) | `http://127.0.0.1:4318/v1/traces` | Direct OTLP HTTP listener on port `4318` |
 | **OTel Collector (Direct OTLP/gRPC)** | `GRPCRoute` (`:4317`) | `127.0.0.1:4317` | Direct OTLP gRPC listener on port `4317` |
-
----
-
-## Deploying Edge Workloads with OpenYurt
-
-OpenYurt organizes nodes into `NodePool`s (`cloud-pool` and `edge-pool` out of the box). You can deploy pool-scoped workloads across edge sites using `YurtAppSet` (see `manifests/samples/edge-workload.yaml`):
-
-```bash
-kubectl apply -f manifests/samples/edge-workload.yaml
-kubectl get yurtappset
-kubectl get pods -l app=edge-sensor-simulator -o wide
-```
-
-Each edge node also runs:
-- **YurtHub** (`kube-system/yurthub-<node>`): caches Kubernetes API state locally on the edge node (`/var/lib/yurthub`) so workloads continue operating if the edge node loses connectivity to the main cluster.
-- **Edge OTel Agent** (`observability/edge-otel-agent`): collects edge host metrics (CPU, memory, disk, network) and forwards OTLP signals to the central collector in the main cluster.

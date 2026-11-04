@@ -10,12 +10,12 @@ nodes:
         kind: InitConfiguration
         nodeRegistration:
           kubeletExtraArgs:
-            node-labels: "ingress-ready=true,openyurt.io/is-edge-worker=false"
+            node-labels: "ingress-ready=true,workload-tier=cloud"
       - |
         kind: ClusterConfiguration
         controllerManager:
           extraArgs:
-            # Required by OpenYurt node lifecycle and yurthub leases
+            # Required for edge node bootstrap tokens and lease lifecycle
             controllers: "*,bootstrapsigner,tokencleaner"
     extraPortMappings:
       # HTTP Gateway port
@@ -40,4 +40,4 @@ nodes:
         kind: JoinConfiguration
         nodeRegistration:
           kubeletExtraArgs:
-            node-labels: "openyurt.io/is-edge-worker=false,apps.openyurt.io/desired-nodepool=cloud-pool,workload-tier=cloud"
+            node-labels: "workload-tier=cloud"

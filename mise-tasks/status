@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-#MISE description="Display the status of the main cluster, OpenYurt NodePools, edge nodes, and core services"
+#MISE description="Display the status of the main cluster, common cloud services, and edge deployment components"
+#USAGE flag "-P --profile <profile>" default="openyurt" help="Edge deployment profile to inspect (supported: openyurt)"
+#USAGE flag "-t --type <type>" help="Edge deployment type to inspect (supported: openyurt)"
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -7,25 +9,28 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # shellcheck source=../scripts/lib/common.sh
 source "${REPO_ROOT}/scripts/lib/common.sh"
 
-require_tools kubectl
+REQUESTED_TYPE="${usage_type:-${usage_profile:-${EDGE_PROFILE:-${DEPLOYMENT_TYPE:-${DEFAULT_DEPLOYMENT_TYPE}}}}}"
 
-log_info "=== Cluster Nodes & OpenYurt Roles ==="
-kctl get nodes -o wide -L openyurt.io/is-edge-worker,apps.openyurt.io/desired-nodepool,workload-tier
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -P|--profile|-t|--type)
+      REQUESTED_TYPE="$2"
+      shift 2
+      ;;
+    -h|--help)
+      echo "Usage: mise run status -- [--profile <profile>] [--type <type>]"
+      echo "Supported deployment types/profiles: ${SUPPORTED_DEPLOYMENT_TYPES[*]}"
+      exit 0
+      ;;
+    *)
+      shift
+      ;;
+  esac
+done
 
-echo ""
-log_info "=== OpenYurt NodePools ==="
-kctl get nodepools -o wide || true
+DEPLOYMENT_TYPE="$(resolve_deployment_type "${REQUESTED_TYPE}")"
+export DEPLOYMENT_TYPE
+export EDGE_PROFILE="${DEPLOYMENT_TYPE}"
 
-echo ""
-log_info "=== Kubernetes Gateway & Routes ==="
-kctl get gateway -n istio-ingress
-kctl get httproute,grpcroute -A
-
-echo ""
-log_info "=== Core Services & Workloads ==="
-kctl get pods -n istio-system
-kctl get pods -n istio-ingress
-kctl get pods -n openbao
-kctl get pods -n observability -o wide
-kctl get pods -n kube-system -l "app.kubernetes.io/name=yurt-manager" -o wide
-kctl get pods -n kube-system -l "k8s-app=yurthub" -o wide
+"${REPO_ROOT}/common/scripts/status.sh"
+"${REPO_ROOT}/${DEPLOYMENT_TYPE}/scripts/status.sh"

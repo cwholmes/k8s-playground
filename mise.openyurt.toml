@@ -1,0 +1,6 @@
+# Mise profile for OpenYurt edge deployments (use with `mise -P openyurt run <task>`)
+[env]
+EDGE_PROFILE = "openyurt"
+DEPLOYMENT_TYPE = "openyurt"
+OPENYURT_VERSION = "1.5.0"
+DEFAULT_EDGE_POOL = "edge-pool"

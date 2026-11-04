@@ -11,6 +11,10 @@ yq = "4.44.3"
 CLUSTER_NAME = "k8s-main"
 K8S_NODE_IMAGE = "kindest/node:v1.31.2"
 
+# Default Edge Deployment Profile / Type (currently supported: openyurt)
+EDGE_PROFILE = "openyurt"
+DEPLOYMENT_TYPE = "openyurt"
+
 # Component versions
 GATEWAY_API_VERSION = "v1.2.0"
 ISTIO_VERSION = "1.23.3"

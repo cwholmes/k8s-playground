@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-#MISE description="Drain and remove an OpenYurt edge node from the main cluster"
+#MISE description="Drain and remove an edge node from the main cluster"
+#USAGE flag "-P --profile <profile>" default="openyurt" help="Edge deployment profile to use (supported: openyurt)"
+#USAGE flag "-t --type <type>" help="Edge deployment type to use (supported: openyurt)"
 #USAGE flag "-n --name <name>" help="Name of the edge node to remove"
 set -euo pipefail
 
@@ -8,16 +10,23 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # shellcheck source=../scripts/lib/common.sh
 source "${REPO_ROOT}/scripts/lib/common.sh"
 
-require_tools kubectl
-
-RUNTIME="$(detect_container_runtime)"
+REQUESTED_TYPE="${usage_type:-${usage_profile:-${EDGE_PROFILE:-${DEPLOYMENT_TYPE:-${DEFAULT_DEPLOYMENT_TYPE}}}}}"
 NODE_NAME="${usage_name:-}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    -P|--profile|-t|--type)
+      REQUESTED_TYPE="$2"
+      shift 2
+      ;;
     -n|--name)
       NODE_NAME="$2"
       shift 2
+      ;;
+    -h|--help)
+      echo "Usage: mise run remove-edge -- [--profile <profile>] [--type <type>] --name <edge-node-name>"
+      echo "Supported deployment types/profiles: ${SUPPORTED_DEPLOYMENT_TYPES[*]}"
+      exit 0
       ;;
     *)
       if [[ -z "${NODE_NAME}" ]]; then
@@ -28,22 +37,13 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+DEPLOYMENT_TYPE="$(resolve_deployment_type "${REQUESTED_TYPE}")"
+export DEPLOYMENT_TYPE
+export EDGE_PROFILE="${DEPLOYMENT_TYPE}"
+
 if [[ -z "${NODE_NAME}" ]]; then
-  log_err "Usage: mise run remove-edge -- --name <edge-node-name>"
+  log_err "Usage: mise run remove-edge -- [--profile <profile>] --name <edge-node-name>"
   exit 1
 fi
 
-log_info "Removing edge node '${NODE_NAME}'..."
-
-if kctl get node "${NODE_NAME}" >/dev/null 2>&1; then
-  log_info "Draining and deleting Kubernetes node '${NODE_NAME}'..."
-  kctl drain "${NODE_NAME}" --ignore-daemonsets --delete-emptydir-data --force --timeout=60s || true
-  kctl delete node "${NODE_NAME}" --ignore-not-found=true
-fi
-
-if "${RUNTIME}" inspect "${NODE_NAME}" >/dev/null 2>&1; then
-  log_info "Removing container '${NODE_NAME}'..."
-  "${RUNTIME}" rm -f "${NODE_NAME}" >/dev/null
-fi
-
-log_ok "Edge node '${NODE_NAME}' removed."
+"${REPO_ROOT}/${DEPLOYMENT_TYPE}/scripts/remove-edge.sh" --name "${NODE_NAME}"

@@ -8,6 +8,10 @@ readonly COLOR_OK="\033[1;32m"
 readonly COLOR_WARN="\033[1;33m"
 readonly COLOR_ERR="\033[1;31m"
 
+# Supported edge deployment types/profiles (additional types can be added here later)
+readonly SUPPORTED_DEPLOYMENT_TYPES=("openyurt")
+readonly DEFAULT_DEPLOYMENT_TYPE="openyurt"
+
 log_info() {
   printf "${COLOR_INFO}[INFO]${COLOR_RESET} %s\n" "$*"
 }
@@ -22,6 +26,22 @@ log_warn() {
 
 log_err() {
   printf "${COLOR_ERR}[ERR]${COLOR_RESET}  %s\n" "$*" >&2
+}
+
+# Validate and resolve the requested edge deployment type / profile
+resolve_deployment_type() {
+  local requested="${1:-${EDGE_PROFILE:-${DEPLOYMENT_TYPE:-${DEFAULT_DEPLOYMENT_TYPE}}}}"
+
+  for supported in "${SUPPORTED_DEPLOYMENT_TYPES[@]}"; do
+    if [[ "${requested}" == "${supported}" ]]; then
+      echo "${requested}"
+      return 0
+    fi
+  done
+
+  log_err "Unsupported edge deployment type/profile: '${requested}'."
+  log_err "Currently supported deployment types: ${SUPPORTED_DEPLOYMENT_TYPES[*]}"
+  return 1
 }
 
 # Detect container runtime (docker or podman)
