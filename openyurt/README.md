@@ -86,14 +86,15 @@ openyurt/
 │   ├── nodepools.yaml                   # Default OpenYurt NodePools (cloud-pool, edge-pool)
 │   ├── edge-otel-agent.yaml             # Edge OpenTelemetry Collector DaemonSet & ConfigMap
 │   └── samples/
+│       ├── conn-tester-edge.yaml        # YurtAppSet & Service for the Go connectivity tester on edge-pool
 │       ├── edge-workload.yaml           # Sample YurtAppSet telemetry workload
 │       └── edge-device.yaml             # Sample edge device profile & YurtAppSet device driver
 └── scripts/
-    ├── setup-main.sh                    # Labels cloud nodes, installs yurt-manager, applies NodePools & edge OTel agent
-    ├── add-edge.sh                      # Provisions a kind edge container, joins cluster, deploys YurtHub & autonomy
+    ├── setup-main.sh                    # Labels cloud nodes, installs yurt-manager, applies NodePools, edge OTel agent & conn-tester-edge
+    ├── add-edge.sh                      # Provisions a kind edge container, loads conn-tester image, joins cluster, deploys YurtHub & autonomy
     ├── remove-edge.sh                   # Drains and removes an OpenYurt edge node container
     ├── status.sh                        # Displays OpenYurt NodePools, node labels, yurt-manager, yurthub, and YurtAppSets
-    ├── test.sh                          # Verifies OpenYurt edge nodes and deploys sample YurtAppSet workload
+    ├── test.sh                          # Verifies OpenYurt edge nodes, deploys YurtAppSet workloads, and tests Main <-> Edge connectivity
     └── teardown.sh                      # Removes all OpenYurt edge node containers
 ```
 
@@ -112,7 +113,7 @@ mise run setup-main -- --profile openyurt
 This executes `common/scripts/setup-main.sh` followed by `openyurt/scripts/setup-main.sh`, which:
 1. Labels cloud nodes with `openyurt.io/is-edge-worker=false` and assigns cloud workers to `cloud-pool`.
 2. Installs `yurt-manager` in `kube-system` using `openyurt/configs/openyurt-values.yaml`.
-3. Applies `openyurt/manifests/nodepools.yaml` (`cloud-pool` and `edge-pool`) and `openyurt/manifests/edge-otel-agent.yaml`.
+3. Applies `openyurt/manifests/nodepools.yaml` (`cloud-pool` and `edge-pool`), `openyurt/manifests/edge-otel-agent.yaml`, and `openyurt/manifests/samples/conn-tester-edge.yaml`.
 
 ### 2. Deploy a New Edge Node
 
@@ -167,7 +168,7 @@ You can model device profiles (`ConfigMap`) and deploy protocol drivers (Modbus,
 
 A ready-to-use example is provided in [`openyurt/manifests/samples/edge-device.yaml`](manifests/samples/edge-device.yaml), which defines:
 - **`edge-device-profile-thermostat` (`ConfigMap`)**: Models a Modbus `TH-4000` industrial thermostat with `TemperatureCelsius` and `TargetSetpointCelsius` device resources.
-- **`edge-device-thermostat` (`YurtAppSet`)**: Deploys the device driver onto every edge pool listed under `spec.Pools` (default: `edge-pool`), tolerates `node.openyurt.io/autonomy`, and streams OTLP device metrics (`edge.device.temperature.celsius`) to the node-local `edge-otel-agent` (`hostPort: 14318`), which forwards them to the central collector and Grafana LGTM.
+- **`edge-device-thermostat` (`YurtAppSet`)**: Deploys the device driver onto every edge pool listed under `spec.pools` (default: `edge-pool`), tolerates `node.openyurt.io/autonomy`, and streams OTLP device metrics (`edge.device.temperature.celsius`) to the node-local `edge-otel-agent` (`hostPort: 14318`), which forwards them to the central collector and Grafana LGTM.
 
 #### Deploy the Sample Edge Device
 
@@ -194,7 +195,7 @@ To attach a device to a dedicated site (e.g., `factory-pool`):
    ```bash
    kubectl label node edge-factory-1 iot.openyurt.io/has-modbus-bus=true
    ```
-3. Add `factory-pool` to `spec.Pools` in `openyurt/manifests/samples/edge-device.yaml` and re-apply:
+3. Add `factory-pool` to `spec.pools` in `openyurt/manifests/samples/edge-device.yaml` and re-apply:
    ```bash
    kubectl apply -f openyurt/manifests/samples/edge-device.yaml
    ```

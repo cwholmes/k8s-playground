@@ -4,8 +4,9 @@ metadata:
   name: edge-sensor-simulator
   namespace: default
 spec:
-  Pools:
-    - edge-pool
+  nodepoolSelector:
+    matchLabels:
+      nodepool.openyurt.io/type: edge
   workload:
     workloadTemplate:
       deploymentTemplate:

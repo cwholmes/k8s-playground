@@ -41,7 +41,7 @@ metadata:
   labels:
     iot.openyurt.io/device-service: modbus-thermostat-driver
 spec:
-  Pools:
+  pools:
     - edge-pool
   workload:
     workloadTemplate:

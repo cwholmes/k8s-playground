@@ -107,6 +107,9 @@ sequenceDiagram
 .
 ├── mise.toml                          # Tool versions (kubectl, helm, kind, istioctl, jq, yq) & default env vars
 ├── mise.openyurt.toml                 # Mise environment profile for OpenYurt (`mise -P openyurt ...`)
+├── mise.istio-tunnel.toml             # Mise environment profile for Istio + Reverse Tunnel (`mise -P istio-tunnel ...`)
+├── apps/
+│   └── conn-tester/                   # Go connectivity testing service (/ping & /proxy), Dockerfile, and unit tests
 ├── mise-tasks/                        # Executable mise tasks accepting --profile / --type
 │   ├── setup-main                     # Provision main cluster + common cloud stack + profile edge control plane
 │   ├── add-edge                       # Provision and join an edge node using the selected profile
@@ -123,18 +126,22 @@ sequenceDiagram
 │   │   ├── openbao-values.yaml        # Helm values for OpenBao
 │   │   └── otel-collector-values.yaml # Helm values for central OpenTelemetry Collector
 │   ├── manifests/
+│   │   ├── conn-tester/
+│   │   │   └── conn-tester.yaml       # Main cluster Deployment & Service for conn-tester-main
 │   │   ├── gateway/
 │   │   │   ├── gateway.yaml           # Kubernetes Gateway API Gateway & ReferenceGrants
-│   │   │   └── routes.yaml            # HTTPRoutes & GRPCRoutes for Grafana, OpenBao, and OTel Collector
+│   │   │   └── routes.yaml            # HTTPRoutes & GRPCRoutes for Grafana, OpenBao, OTel Collector, and conn-tester
 │   │   └── lgtm/
 │   │       └── otel-lgtm.yaml         # Grafana LGTM all-in-one deployment & service
 │   └── scripts/
-│       ├── setup-main.sh              # Deploys the kind cluster and common cloud services
+│       ├── setup-main.sh              # Deploys the kind cluster, common cloud services, and conn-tester-main
 │       ├── status.sh                  # Displays common cluster and gateway status
-│       ├── test.sh                    # Verifies Grafana, OpenBao, and OTel ingestion via the Gateway
+│       ├── test.sh                    # Verifies Grafana, OpenBao, OTel ingestion, and conn-tester-main via the Gateway
 │       └── teardown.sh                # Cleans up edge containers and deletes the main kind cluster
 └── openyurt/                          # OpenYurt edge deployment profile (configs, manifests, scripts, README)
     └── README.md                      # Detailed guide on OpenYurt architecture, components, nodes, and devices
+└── istio-tunnel/                      # Standalone edge kind cluster + Istio Gateway & reverse tunnel profile
+    └── README.md                      # Detailed guide on multi-cluster Istio + reverse tunnel architecture
 ```
 
 ---
@@ -146,6 +153,7 @@ The scripts and `mise` tasks accept a deployment profile/type parameter (`--prof
 | Profile / Type | Folder | Documentation | Status |
 | :--- | :--- | :--- | :--- |
 | **`openyurt`** (default) | [`openyurt/`](openyurt/) | [OpenYurt Architecture & Usage Guide](openyurt/README.md) | Supported |
+| **`istio-tunnel`** | [`istio-tunnel/`](istio-tunnel/) | [Istio + Reverse Tunnel Multi-Cluster Edge Guide](istio-tunnel/README.md) | Supported |
 
 ---
 
@@ -242,3 +250,27 @@ All core cloud services are exposed through the **Istio Kubernetes Gateway** (`m
 | **OTel Collector (HTTP via Host)** | `HTTPRoute` (`:8080`) | `http://otel.127.0.0.1.nip.io:8080/v1/traces` | Accepts `/v1/traces`, `/v1/metrics`, `/v1/logs` |
 | **OTel Collector (Direct OTLP/HTTP)** | `HTTPRoute` (`:4318`) | `http://127.0.0.1:4318/v1/traces` | Direct OTLP HTTP listener on port `4318` |
 | **OTel Collector (Direct OTLP/gRPC)** | `GRPCRoute` (`:4317`) | `127.0.0.1:4317` | Direct OTLP gRPC listener on port `4317` |
+| **Connectivity Tester (`conn-tester-main`)** | `HTTPRoute` (`:8080`) | `http://conn-tester.127.0.0.1.nip.io:8080` | `/ping` (static check + requester logging) & `/proxy` (cross-service proxy test) |
+
+---
+
+## Testing Main <-> Edge Connectivity with `conn-tester`
+
+The [`apps/conn-tester`](apps/conn-tester/README.md) Go service is automatically built, loaded into cluster nodes, and deployed to both the **main cloud tier** (`conn-tester-main`) and **edge nodes** (`conn-tester-edge`).
+
+1. **Validate static connectivity (`/ping`)**:
+   ```bash
+   curl -s http://conn-tester.127.0.0.1.nip.io:8080/ping | jq
+   ```
+2. **Test Main -> Edge connectivity (`/proxy`)**:
+   ```bash
+   curl -s -X POST http://conn-tester.127.0.0.1.nip.io:8080/proxy \
+     -H "Content-Type: application/json" \
+     -d '{"service":"conn-tester-edge","namespace":"default","port":8080,"path":"/ping","method":"GET"}' | jq
+   ```
+3. **Test Edge -> Main connectivity (`/proxy` from edge to cloud)**:
+   ```bash
+   curl -s -X POST http://conn-tester.127.0.0.1.nip.io:8080/proxy \
+     -H "Content-Type: application/json" \
+     -d '{"service":"conn-tester-edge","namespace":"default","port":8080,"path":"/proxy","method":"POST","body":"{\"service\":\"conn-tester-main\",\"namespace\":\"default\",\"port\":8080,\"path\":\"/ping\",\"method\":\"GET\"}"}' | jq
+   ```

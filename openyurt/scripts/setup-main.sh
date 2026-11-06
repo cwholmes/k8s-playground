@@ -38,14 +38,16 @@ helm upgrade --install yurt-manager openyurt/yurt-manager \
   --namespace kube-system \
   --version "${OPENYURT_VERSION}" \
   -f "${OPENYURT_DIR}/configs/openyurt-values.yaml" \
+  --set image.tag="v${OPENYURT_VERSION}" \
   --wait
 
 wait_for_pods "kube-system" "app.kubernetes.io/name=yurt-manager" "180s"
 
 # ------------------------------------------------------------------------------
-# 3. Apply Default OpenYurt NodePools & Edge OTel Agent DaemonSet
+# 3. Apply Default OpenYurt NodePools, Edge OTel Agent & Edge Connectivity Tester
 # ------------------------------------------------------------------------------
-log_info "Applying OpenYurt NodePools (cloud-pool, edge-pool) and Edge OTel Agent DaemonSet..."
+log_info "Applying OpenYurt NodePools (cloud-pool, edge-pool), Edge OTel Agent, and Edge Connectivity Tester..."
 kctl apply -f "${OPENYURT_DIR}/manifests/nodepools.yaml"
 kctl apply -f "${OPENYURT_DIR}/manifests/edge-otel-agent.yaml"
+kctl apply -f "${OPENYURT_DIR}/manifests/samples/conn-tester-edge.yaml"
 log_ok "OpenYurt control plane and NodePools are Ready."

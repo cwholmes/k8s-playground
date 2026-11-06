@@ -110,3 +110,31 @@ spec:
     - backendRefs:
         - name: otel-collector-opentelemetry-collector
           port: 4317
+---
+# HTTPRoute for Connectivity Tester (Main Cluster Service)
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: conn-tester-route
+  namespace: default
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: istio-ingress
+      sectionName: http
+  hostnames:
+    - "conn-tester.127.0.0.1.nip.io"
+    - "conn-tester.localhost"
+    - "conn-tester.local"
+    - "conn-tester-main"
+    - "conn-tester-main.default"
+    - "conn-tester-main.default.svc"
+    - "conn-tester-main.default.svc.cluster.local"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: conn-tester-main
+          port: 8080

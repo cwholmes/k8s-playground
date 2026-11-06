@@ -117,6 +117,12 @@ while [[ ${retries} -gt 0 ]]; do
   retries=$((retries - 1))
 done
 
+# Pre-load the conn-tester image into the new edge node container
+if ! "${RUNTIME}" image inspect "${CONN_TESTER_IMAGE:-conn-tester:latest}" >/dev/null 2>&1; then
+  build_conn_tester_image
+fi
+load_image_to_node "${NODE_NAME}" "${CONN_TESTER_IMAGE:-conn-tester:latest}"
+
 # Configure kind networking / sysctls on the new edge container
 NODE_IP="$("${RUNTIME}" inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "${NODE_NAME}")"
 CONTROL_PLANE_IP="$("${RUNTIME}" inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "${CONTROL_PLANE_CONTAINER}")"
@@ -153,7 +159,7 @@ nodeRegistration:
 EOF
 
   log_info "Joining '${NODE_NAME}' to main cluster..."
-  "${RUNTIME}" exec "${NODE_NAME}" kubeadm join --config /kind/kubeadm-join-edge.conf --ignore-preflight-errors=SystemVerification,FileAvailable--etc-kubernetes-kubelet.conf,DirAvailable--etc-kubernetes-manifests
+  "${RUNTIME}" exec "${NODE_NAME}" kubeadm join --config /kind/kubeadm-join-edge.conf --ignore-preflight-errors=SystemVerification,FileAvailable--etc-kubernetes-kubelet.conf,DirAvailable--etc-kubernetes-manifests,FileContent--proc-sys-net-ipv4-ip_forward
 fi
 
 log_info "Waiting for edge node '${NODE_NAME}' to become Ready..."
@@ -254,9 +260,10 @@ kctl annotate node "${NODE_NAME}" \
   "node.openyurt.io/autonomy=${AUTONOMY}" \
   --overwrite
 
-log_info "Waiting for YurtHub static pod and Edge OTel Agent on '${NODE_NAME}'..."
+log_info "Waiting for YurtHub static pod, Edge OTel Agent, and Edge Connectivity Tester on '${NODE_NAME}'..."
 wait_for_pods "kube-system" "k8s-app=yurthub" "180s" || true
 wait_for_pods "observability" "app.kubernetes.io/name=edge-otel-agent" "180s" || true
+wait_for_pods "default" "app.kubernetes.io/name=conn-tester,app.kubernetes.io/component=edge" "180s" || true
 
 log_ok "Edge node '${NODE_NAME}' joined and configured with OpenYurt!"
 echo ""

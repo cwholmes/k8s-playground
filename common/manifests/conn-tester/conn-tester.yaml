@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: conn-tester-main
+  namespace: default
+  labels:
+    app.kubernetes.io/name: conn-tester
+    app.kubernetes.io/component: main
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: conn-tester
+      app.kubernetes.io/component: main
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: conn-tester
+        app.kubernetes.io/component: main
+    spec:
+      nodeSelector:
+        workload-tier: cloud
+      containers:
+        - name: conn-tester
+          image: conn-tester:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: PORT
+              value: "8080"
+            - name: SERVICE_NAME
+              value: "conn-tester-main"
+            - name: WORKLOAD_TIER
+              value: "cloud"
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: conn-tester-main
+  namespace: default
+  labels:
+    app.kubernetes.io/name: conn-tester
+    app.kubernetes.io/component: main
+spec:
+  selector:
+    app.kubernetes.io/name: conn-tester
+    app.kubernetes.io/component: main
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

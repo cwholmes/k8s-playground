@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="Tear down all edge node containers and delete the main kind cluster"
-#USAGE flag "-P --profile <profile>" default="openyurt" help="Edge deployment profile to tear down (supported: openyurt)"
-#USAGE flag "-t --type <type>" help="Edge deployment type to tear down (supported: openyurt)"
+#USAGE flag "-P --profile <profile>" default="openyurt" help="Edge deployment profile to tear down (supported: openyurt, istio-tunnel)"
+#USAGE flag "-t --type <type>" help="Edge deployment type to tear down (supported: openyurt, istio-tunnel)"
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -10,23 +10,6 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${REPO_ROOT}/scripts/lib/common.sh"
 
 REQUESTED_TYPE="${usage_type:-${usage_profile:-${EDGE_PROFILE:-${DEPLOYMENT_TYPE:-${DEFAULT_DEPLOYMENT_TYPE}}}}}"
-
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    -P|--profile|-t|--type)
-      REQUESTED_TYPE="$2"
-      shift 2
-      ;;
-    -h|--help)
-      echo "Usage: mise run teardown -- [--profile <profile>] [--type <type>]"
-      echo "Supported deployment types/profiles: ${SUPPORTED_DEPLOYMENT_TYPES[*]}"
-      exit 0
-      ;;
-    *)
-      shift
-      ;;
-  esac
-done
 
 DEPLOYMENT_TYPE="$(resolve_deployment_type "${REQUESTED_TYPE}")"
 export DEPLOYMENT_TYPE

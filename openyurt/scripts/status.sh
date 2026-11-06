@@ -23,3 +23,4 @@ log_info "=== OpenYurt Control Plane & Edge Agents ==="
 kctl get pods -n kube-system -l "app.kubernetes.io/name=yurt-manager" -o wide
 kctl get pods -n kube-system -l "k8s-app=yurthub" -o wide
 kctl get yurtappset -A || true
+kctl get pods -n default -l "app.kubernetes.io/name=conn-tester,app.kubernetes.io/component=edge" -o wide || true

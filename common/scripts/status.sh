@@ -24,3 +24,4 @@ kctl get pods -n istio-system
 kctl get pods -n istio-ingress
 kctl get pods -n openbao
 kctl get pods -n observability -o wide
+kctl get pods,svc -n default -l "app.kubernetes.io/name=conn-tester" -o wide

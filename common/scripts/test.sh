@@ -90,3 +90,30 @@ else
   log_err "OTel Collector trace ingestion failed on port ${GATEWAY_OTLP_HTTP_PORT} (HTTP ${OTEL_DIRECT_STATUS})."
   exit 1
 fi
+
+log_info "Testing Connectivity Tester (conn-tester-main) static endpoint (/ping) via Istio Kubernetes Gateway..."
+CONN_PING_RESP="$(curl -fsS \
+  -H "Host: conn-tester.127.0.0.1.nip.io" \
+  "http://127.0.0.1:${GATEWAY_HTTP_PORT}/ping")"
+
+if [[ "$(echo "${CONN_PING_RESP}" | jq -r '.status')" == "ok" ]]; then
+  log_ok "conn-tester-main /ping succeeded via Gateway (instance=$(echo "${CONN_PING_RESP}" | jq -r '.instance_hostname'), tier=$(echo "${CONN_PING_RESP}" | jq -r '.workload_tier'))."
+else
+  log_err "conn-tester-main /ping failed via Gateway: ${CONN_PING_RESP}"
+  exit 1
+fi
+
+log_info "Testing Connectivity Tester (conn-tester-main) proxy endpoint (/proxy) to OpenBao health service..."
+CONN_PROXY_RESP="$(curl -fsS -X POST \
+  -H "Host: conn-tester.127.0.0.1.nip.io" \
+  -H "Content-Type: application/json" \
+  -d '{"service":"openbao","namespace":"openbao","port":8200,"path":"/v1/sys/health","method":"GET"}' \
+  "http://127.0.0.1:${GATEWAY_HTTP_PORT}/proxy")"
+
+if [[ "$(echo "${CONN_PROXY_RESP}" | jq -r '.success')" == "true" ]] && \
+   [[ "$(echo "${CONN_PROXY_RESP}" | jq -r '.response.status_code')" == "200" ]]; then
+  log_ok "conn-tester-main /proxy to OpenBao succeeded (HTTP $(echo "${CONN_PROXY_RESP}" | jq -r '.response.status_code'), latency=$(echo "${CONN_PROXY_RESP}" | jq -r '.latency_ms')ms)."
+else
+  log_err "conn-tester-main /proxy failed: ${CONN_PROXY_RESP}"
+  exit 1
+fi

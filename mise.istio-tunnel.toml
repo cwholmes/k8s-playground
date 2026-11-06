@@ -1,0 +1,5 @@
+# Mise profile for Istio + Reverse Tunnel multi-cluster edge deployments (use with `mise -P istio-tunnel run <task>`)
+[env]
+EDGE_PROFILE = "istio-tunnel"
+DEPLOYMENT_TYPE = "istio-tunnel"
+DEFAULT_EDGE_POOL = "edge-pool"

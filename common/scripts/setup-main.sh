@@ -67,6 +67,7 @@ helm upgrade --install istiod istio/istiod \
   --kube-context "$(kube_context)" \
   --namespace istio-system \
   --version "${ISTIO_VERSION}" \
+  -f "${COMMON_DIR}/configs/istiod-values.yaml" \
   --set pilot.nodeSelector.workload-tier="cloud" \
   --set pilot.env.PILOT_ENABLE_ALPHA_GATEWAY_API=true \
   --wait
@@ -130,8 +131,20 @@ wait_for_pods "observability" "app.kubernetes.io/name=opentelemetry-collector" "
 log_ok "OpenTelemetry Collector is Ready."
 
 # ------------------------------------------------------------------------------
-# 7. Apply Gateway Routes (HTTPRoute & GRPCRoute)
+# 7. Build & Deploy Connectivity Tester Service (conn-tester-main)
 # ------------------------------------------------------------------------------
-log_info "Applying Gateway API routes for Grafana, OpenBao, and OTel Collector..."
+log_info "Building and loading 'conn-tester:latest' image into main cluster nodes..."
+build_conn_tester_image
+ensure_conn_tester_image_loaded
+
+log_info "Deploying main cluster connectivity tester ('conn-tester-main') in namespace 'default'..."
+kctl apply -f "${COMMON_DIR}/manifests/conn-tester/conn-tester.yaml"
+wait_for_pods "default" "app.kubernetes.io/name=conn-tester,app.kubernetes.io/component=main" "120s"
+log_ok "Connectivity Tester ('conn-tester-main') is Ready."
+
+# ------------------------------------------------------------------------------
+# 8. Apply Gateway Routes (HTTPRoute & GRPCRoute)
+# ------------------------------------------------------------------------------
+log_info "Applying Gateway API routes for Grafana, OpenBao, OTel Collector, and Connectivity Tester..."
 kctl apply -f "${COMMON_DIR}/manifests/gateway/routes.yaml"
 log_ok "Common main cluster components and Gateway routes configured."

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="Drain and remove an edge node from the main cluster"
-#USAGE flag "-P --profile <profile>" default="openyurt" help="Edge deployment profile to use (supported: openyurt)"
-#USAGE flag "-t --type <type>" help="Edge deployment type to use (supported: openyurt)"
+#USAGE flag "-P --profile <profile>" default="openyurt" help="Edge deployment profile to use (supported: openyurt, istio-tunnel)"
+#USAGE flag "-t --type <type>" help="Edge deployment type to use (supported: openyurt, istio-tunnel)"
 #USAGE flag "-n --name <name>" help="Name of the edge node to remove"
 set -euo pipefail
 
@@ -12,30 +12,6 @@ source "${REPO_ROOT}/scripts/lib/common.sh"
 
 REQUESTED_TYPE="${usage_type:-${usage_profile:-${EDGE_PROFILE:-${DEPLOYMENT_TYPE:-${DEFAULT_DEPLOYMENT_TYPE}}}}}"
 NODE_NAME="${usage_name:-}"
-
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    -P|--profile|-t|--type)
-      REQUESTED_TYPE="$2"
-      shift 2
-      ;;
-    -n|--name)
-      NODE_NAME="$2"
-      shift 2
-      ;;
-    -h|--help)
-      echo "Usage: mise run remove-edge -- [--profile <profile>] [--type <type>] --name <edge-node-name>"
-      echo "Supported deployment types/profiles: ${SUPPORTED_DEPLOYMENT_TYPES[*]}"
-      exit 0
-      ;;
-    *)
-      if [[ -z "${NODE_NAME}" ]]; then
-        NODE_NAME="$1"
-      fi
-      shift
-      ;;
-  esac
-done
 
 DEPLOYMENT_TYPE="$(resolve_deployment_type "${REQUESTED_TYPE}")"
 export DEPLOYMENT_TYPE

@@ -9,7 +9,7 @@ readonly COLOR_WARN="\033[1;33m"
 readonly COLOR_ERR="\033[1;31m"
 
 # Supported edge deployment types/profiles (additional types can be added here later)
-readonly SUPPORTED_DEPLOYMENT_TYPES=("openyurt")
+readonly SUPPORTED_DEPLOYMENT_TYPES=("openyurt" "istio-tunnel")
 readonly DEFAULT_DEPLOYMENT_TYPE="openyurt"
 
 log_info() {
@@ -120,4 +120,44 @@ wait_for_pods() {
     -n "${namespace}" \
     -l "${selector}" \
     --timeout="${timeout}"
+}
+
+# Build the conn-tester container image locally
+build_conn_tester_image() {
+  local runtime
+  runtime="$(detect_container_runtime)"
+  local repo_root
+  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+  local image="${CONN_TESTER_IMAGE:-conn-tester:latest}"
+
+  log_info "Building connectivity tester image '${image}' from apps/conn-tester..."
+  "${runtime}" build -t "${image}" "${repo_root}/apps/conn-tester"
+}
+
+# Load a local container image into a specific kind node container's containerd
+load_image_to_node() {
+  local node_container="$1"
+  local image="${2:-${CONN_TESTER_IMAGE:-conn-tester:latest}}"
+  local runtime
+  runtime="$(detect_container_runtime)"
+
+  log_info "Loading image '${image}' into node container '${node_container}'..."
+  "${runtime}" save "${image}" | "${runtime}" exec -i "${node_container}" ctr --namespace=k8s.io images import - >/dev/null
+}
+
+# Build conn-tester image (if needed) and load it into all running nodes of the main cluster
+ensure_conn_tester_image_loaded() {
+  local cluster_name="${CLUSTER_NAME:-k8s-main}"
+  local image="${CONN_TESTER_IMAGE:-conn-tester:latest}"
+  local runtime
+  runtime="$(detect_container_runtime)"
+
+  if ! "${runtime}" image inspect "${image}" >/dev/null 2>&1; then
+    build_conn_tester_image
+  fi
+
+  local node
+  for node in $("${runtime}" ps --filter "label=io.x-k8s.kind.cluster=${cluster_name}" --format '{{.Names}}'); do
+    load_image_to_node "${node}" "${image}"
+  done
 }
