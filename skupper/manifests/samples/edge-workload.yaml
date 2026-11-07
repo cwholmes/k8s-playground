@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: edge-sensor-simulator
+  namespace: default
+  labels:
+    app: edge-sensor-simulator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: edge-sensor-simulator
+  template:
+    metadata:
+      labels:
+        app: edge-sensor-simulator
+    spec:
+      containers:
+        - name: sensor
+          image: curlimages/curl:8.10.1
+          command:
+            - /bin/sh
+            - -c
+            - |
+              echo "Starting skupper edge sensor on node ${NODE_NAME}..."
+              while true; do
+                TIMESTAMP=$(date +%s%N)
+                PAYLOAD=$(cat <<EOF
+              {
+                "resourceLogs": [{
+                  "resource": {
+                    "attributes": [
+                      {"key": "service.name", "value": {"stringValue": "edge-sensor-simulator"}},
+                      {"key": "k8s.node.name", "value": {"stringValue": "${NODE_NAME}"}},
+                      {"key": "edge.profile", "value": {"stringValue": "skupper"}}
+                    ]
+                  },
+                  "scopeLogs": [{
+                    "scope": {"name": "edge.sensor"},
+                    "logRecords": [{
+                      "timeUnixNano": "${TIMESTAMP}",
+                      "severityNumber": 9,
+                      "severityText": "INFO",
+                      "body": {"stringValue": "Edge sensor heartbeat from Skupper edge node ${NODE_NAME}"}
+                    }]
+                  }]
+                }]
+              }
+              EOF
+              )
+                curl -sS -X POST "http://edge-otel-agent.observability.svc.cluster.local:4318/v1/logs" \
+                  -H "Content-Type: application/json" \
+                  -d "${PAYLOAD}" >/dev/null 2>&1 || \
+                curl -sS -X POST "http://otel-collector-opentelemetry-collector.observability.svc.cluster.local:4318/v1/logs" \
+                  -H "Content-Type: application/json" \
+                  -d "${PAYLOAD}" >/dev/null 2>&1 || true
+                sleep 15
+              done
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi

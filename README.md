@@ -108,8 +108,11 @@ sequenceDiagram
 ├── mise.toml                          # Tool versions (kubectl, helm, kind, istioctl, jq, yq) & default env vars
 ├── mise.openyurt.toml                 # Mise environment profile for OpenYurt (`mise -P openyurt ...`)
 ├── mise.istio-tunnel.toml             # Mise environment profile for Istio + Reverse Tunnel (`mise -P istio-tunnel ...`)
+├── mise.wireguard.toml                # Mise environment profile for WireGuard L3 Tunnel (`mise -P wireguard ...`)
+├── mise.skupper.toml                  # Mise environment profile for Skupper VAN (`mise -P skupper ...`)
 ├── apps/
-│   └── conn-tester/                   # Go connectivity testing service (/ping & /proxy), Dockerfile, and unit tests
+│   ├── conn-tester/                   # Go connectivity testing service (/ping & /proxy), Dockerfile, and unit tests
+│   └── wg-tunnel/                     # Go WireGuard L3 tunnel controller (/status, /peers, /routes), Dockerfile, and unit tests
 ├── mise-tasks/                        # Executable mise tasks accepting --profile / --type
 │   ├── setup-main                     # Provision main cluster + common cloud stack + profile edge control plane
 │   ├── add-edge                       # Provision and join an edge node using the selected profile
@@ -142,6 +145,10 @@ sequenceDiagram
     └── README.md                      # Detailed guide on OpenYurt architecture, components, nodes, and devices
 └── istio-tunnel/                      # Standalone edge kind cluster + Istio Gateway & reverse tunnel profile
     └── README.md                      # Detailed guide on multi-cluster Istio + reverse tunnel architecture
+└── wireguard/                         # Standalone edge kind cluster + WireGuard L3 tunnel profile
+    └── README.md                      # Detailed guide on multi-cluster WireGuard L3 tunnel architecture
+└── skupper/                           # Standalone edge kind cluster + Skupper Virtual Application Network profile
+    └── README.md                      # Detailed guide on multi-cluster Skupper VAN architecture
 ```
 
 ---
@@ -154,6 +161,8 @@ The scripts and `mise` tasks accept a deployment profile/type parameter (`--prof
 | :--- | :--- | :--- | :--- |
 | **`openyurt`** (default) | [`openyurt/`](openyurt/) | [OpenYurt Architecture & Usage Guide](openyurt/README.md) | Supported |
 | **`istio-tunnel`** | [`istio-tunnel/`](istio-tunnel/) | [Istio + Reverse Tunnel Multi-Cluster Edge Guide](istio-tunnel/README.md) | Supported |
+| **`wireguard`** | [`wireguard/`](wireguard/) | [WireGuard L3 Tunnel Multi-Cluster Edge Guide](wireguard/README.md) | Supported |
+| **`skupper`** | [`skupper/`](skupper/) | [Skupper Virtual Application Network (VAN) Edge Guide](skupper/README.md) | Supported |
 
 ---
 

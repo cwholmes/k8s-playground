@@ -1,0 +1,5 @@
+# Mise profile for WireGuard L3 Tunnel multi-cluster edge deployments (use with `mise -P wireguard run <task>`)
+[env]
+EDGE_PROFILE = "wireguard"
+DEPLOYMENT_TYPE = "wireguard"
+DEFAULT_EDGE_POOL = "edge-pool"

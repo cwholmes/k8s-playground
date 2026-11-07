@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="Tear down all edge node containers and delete the main kind cluster"
-#USAGE flag "-P --profile <profile>" default="openyurt" help="Edge deployment profile to tear down (supported: openyurt, istio-tunnel)"
-#USAGE flag "-t --type <type>" help="Edge deployment type to tear down (supported: openyurt, istio-tunnel)"
+#USAGE flag "-P --profile <profile>" default="openyurt" help="Edge deployment profile to tear down (supported: openyurt, istio-tunnel, wireguard, skupper)"
+#USAGE flag "-t --type <type>" help="Edge deployment type to tear down (supported: openyurt, istio-tunnel, wireguard, skupper)"
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

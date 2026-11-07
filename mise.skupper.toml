@@ -1,0 +1,5 @@
+# Mise profile for Skupper Virtual Application Network (VAN) edge deployments (use with `mise -P skupper run <task>`)
+[env]
+EDGE_PROFILE = "skupper"
+DEPLOYMENT_TYPE = "skupper"
+DEFAULT_EDGE_POOL = "edge-pool"

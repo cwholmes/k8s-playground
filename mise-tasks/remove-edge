@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="Drain and remove an edge node from the main cluster"
-#USAGE flag "-P --profile <profile>" default="openyurt" help="Edge deployment profile to use (supported: openyurt, istio-tunnel)"
-#USAGE flag "-t --type <type>" help="Edge deployment type to use (supported: openyurt, istio-tunnel)"
+#USAGE flag "-P --profile <profile>" default="openyurt" help="Edge deployment profile to use (supported: openyurt, istio-tunnel, wireguard, skupper)"
+#USAGE flag "-t --type <type>" help="Edge deployment type to use (supported: openyurt, istio-tunnel, wireguard, skupper)"
 #USAGE flag "-n --name <name>" help="Name of the edge node to remove"
 set -euo pipefail
 
