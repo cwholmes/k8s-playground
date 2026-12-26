@@ -17,6 +17,7 @@ ensure_wg_tunnel_image_loaded "${MAIN_CLUSTER_NAME}"
 
 log_info "Deploying WireGuard L3 Tunnel Hub ('wg-tunnel-hub') and Istio Gateway routes on main cluster..."
 kctl apply -f "${WIREGUARD_DIR}/manifests/cloud-wg-hub.yaml"
+kctl rollout restart deployment/wg-tunnel-hub -n wg-tunnel >/dev/null 2>&1 || true
 
 wait_for_pods "wg-tunnel" "app.kubernetes.io/name=wg-tunnel,app.kubernetes.io/component=hub" "180s"
 

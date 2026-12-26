@@ -9,7 +9,7 @@ readonly COLOR_WARN="\033[1;33m"
 readonly COLOR_ERR="\033[1;31m"
 
 # Supported edge deployment types/profiles (additional types can be added here later)
-readonly SUPPORTED_DEPLOYMENT_TYPES=("openyurt" "istio-tunnel" "wireguard" "skupper")
+readonly SUPPORTED_DEPLOYMENT_TYPES=("openyurt" "istio-tunnel" "wireguard" "skupper" "tailscale")
 readonly DEFAULT_DEPLOYMENT_TYPE="openyurt"
 
 log_info() {
@@ -31,6 +31,11 @@ log_err() {
 # Validate and resolve the requested edge deployment type / profile
 resolve_deployment_type() {
   local requested="${1:-${EDGE_PROFILE:-${DEPLOYMENT_TYPE:-${DEFAULT_DEPLOYMENT_TYPE}}}}"
+
+  # Allow 'headscale' as a friendly alias for the 'tailscale' (Headscale/Tailscale) profile
+  if [[ "${requested}" == "headscale" ]]; then
+    requested="tailscale"
+  fi
 
   for supported in "${SUPPORTED_DEPLOYMENT_TYPES[@]}"; do
     if [[ "${requested}" == "${supported}" ]]; then
@@ -73,6 +78,11 @@ detect_container_runtime() {
   log_err "Neither 'docker' nor 'podman' was found in PATH."
   return 1
 }
+
+# Export KIND_EXPERIMENTAL_PROVIDER=podman in the current shell when podman is the active runtime
+if ! { command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; } && command -v podman >/dev/null 2>&1; then
+  export KIND_EXPERIMENTAL_PROVIDER=podman
+fi
 
 # Ensure required CLI tools are installed
 require_tools() {
@@ -162,26 +172,37 @@ ensure_conn_tester_image_loaded() {
   done
 }
 
-# Build the wg-tunnel container image locally
+# Build the wg-tunnel container image locally (supports WG_TUNNEL_IMPL=go or WG_TUNNEL_IMPL=c)
 build_wg_tunnel_image() {
   local runtime
   runtime="$(detect_container_runtime)"
   local repo_root
   repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
   local image="${WG_TUNNEL_IMAGE:-wg-tunnel:latest}"
+  local impl="${WG_TUNNEL_IMPL:-go}"
+  local app_dir="apps/wg-tunnel"
+  if [[ "${impl}" == "c" ]]; then
+    app_dir="apps/wg-tunnel-c"
+  fi
 
-  log_info "Building WireGuard L3 tunnel image '${image}' from apps/wg-tunnel..."
-  "${runtime}" build -t "${image}" "${repo_root}/apps/wg-tunnel"
+  log_info "Building WireGuard L3 tunnel image '${image}' (impl=${impl}) from ${app_dir}..."
+  "${runtime}" build --label "io.k8s-playground.wg-tunnel-impl=${impl}" -t "${image}" "${repo_root}/${app_dir}"
 }
 
 # Build wg-tunnel image (if needed) and load it into all running nodes of a cluster
 ensure_wg_tunnel_image_loaded() {
   local cluster_name="${1:-${CLUSTER_NAME:-k8s-main}}"
   local image="${WG_TUNNEL_IMAGE:-wg-tunnel:latest}"
+  local impl="${WG_TUNNEL_IMPL:-go}"
   local runtime
   runtime="$(detect_container_runtime)"
 
-  if ! "${runtime}" image inspect "${image}" >/dev/null 2>&1; then
+  local current_impl=""
+  if "${runtime}" image inspect "${image}" >/dev/null 2>&1; then
+    current_impl="$("${runtime}" image inspect -f '{{index .Config.Labels "io.k8s-playground.wg-tunnel-impl"}}' "${image}" 2>/dev/null || true)"
+  fi
+
+  if [[ "${current_impl}" != "${impl}" ]]; then
     build_wg_tunnel_image
   fi
 

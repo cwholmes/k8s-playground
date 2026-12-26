@@ -1,0 +1,161 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tailscale
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: headscale
+  namespace: tailscale
+  labels:
+    app.kubernetes.io/name: headscale
+    app.kubernetes.io/component: control-plane
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: headscale
+      app.kubernetes.io/component: control-plane
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: headscale
+        app.kubernetes.io/component: control-plane
+    spec:
+      nodeSelector:
+        workload-tier: "cloud"
+      containers:
+        - name: headscale
+          image: headscale/headscale:0.25.1
+          imagePullPolicy: IfNotPresent
+          command: ["headscale"]
+          args: ["serve"]
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          volumeMounts:
+            - name: headscale-config
+              mountPath: /etc/headscale
+              readOnly: true
+            - name: headscale-data
+              mountPath: /var/lib/headscale
+            - name: headscale-run
+              mountPath: /var/run/headscale
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+      volumes:
+        - name: headscale-config
+          configMap:
+            name: headscale-config
+        - name: headscale-data
+          emptyDir: {}
+        - name: headscale-run
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: headscale
+  namespace: tailscale
+  labels:
+    app.kubernetes.io/name: headscale
+    app.kubernetes.io/component: control-plane
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: headscale
+    app.kubernetes.io/component: control-plane
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      nodePort: 30880
+      protocol: TCP
+    - name: metrics
+      port: 9090
+      targetPort: 9090
+      protocol: TCP
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: allow-istio-ingress-to-tailscale
+  namespace: tailscale
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: istio-ingress
+  to:
+    - group: ""
+      kind: Service
+---
+# Expose the Headscale control plane via the Main Cluster Istio Gateway (http://headscale.127.0.0.1.nip.io:8080)
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: headscale-route
+  namespace: tailscale
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: istio-ingress
+      sectionName: http
+  hostnames:
+    - "headscale.127.0.0.1.nip.io"
+    - "headscale.localhost"
+    - "headscale.local"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: headscale
+          port: 8080
+---
+# Expose edge services over the Tailscale mesh via the Main Cluster Istio Gateway (http://edge.127.0.0.1.nip.io:8080)
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: tailscale-edge-route
+  namespace: default
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: istio-ingress
+      sectionName: http
+  hostnames:
+    - "edge.127.0.0.1.nip.io"
+    - "edge.localhost"
+    - "edge.local"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: conn-tester-edge
+          port: 8080

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="Create the main Kubernetes cluster and deploy common cloud components plus the selected edge control plane"
-#USAGE flag "-P --profile <profile>" default="openyurt" help="Edge deployment profile to use for the main cluster (supported: openyurt, istio-tunnel, wireguard, skupper)"
-#USAGE flag "-t --type <type>" help="Edge deployment type to use for the main cluster (supported: openyurt, istio-tunnel, wireguard, skupper)"
+#USAGE flag "-P --profile <profile>" default="openyurt" help="Edge deployment profile to use for the main cluster (supported: openyurt, istio-tunnel, wireguard, skupper, tailscale)"
+#USAGE flag "-t --type <type>" help="Edge deployment type to use for the main cluster (supported: openyurt, istio-tunnel, wireguard, skupper, tailscale)"
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

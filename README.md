@@ -110,9 +110,11 @@ sequenceDiagram
 ├── mise.istio-tunnel.toml             # Mise environment profile for Istio + Reverse Tunnel (`mise -P istio-tunnel ...`)
 ├── mise.wireguard.toml                # Mise environment profile for WireGuard L3 Tunnel (`mise -P wireguard ...`)
 ├── mise.skupper.toml                  # Mise environment profile for Skupper VAN (`mise -P skupper ...`)
+├── mise.tailscale.toml                # Mise environment profile for Headscale / Tailscale Mesh (`mise -P tailscale ...`)
 ├── apps/
 │   ├── conn-tester/                   # Go connectivity testing service (/ping & /proxy), Dockerfile, and unit tests
-│   └── wg-tunnel/                     # Go WireGuard L3 tunnel controller (/status, /peers, /routes), Dockerfile, and unit tests
+│   ├── wg-tunnel/                     # Go WireGuard L3 tunnel controller (/status, /peers, /routes), Dockerfile, and unit tests
+│   └── wg-tunnel-c/                   # C WireGuard L3 tunnel controller using the embeddable WireGuard C library & Netlink directly
 ├── mise-tasks/                        # Executable mise tasks accepting --profile / --type
 │   ├── setup-main                     # Provision main cluster + common cloud stack + profile edge control plane
 │   ├── add-edge                       # Provision and join an edge node using the selected profile
@@ -149,6 +151,8 @@ sequenceDiagram
     └── README.md                      # Detailed guide on multi-cluster WireGuard L3 tunnel architecture
 └── skupper/                           # Standalone edge kind cluster + Skupper Virtual Application Network profile
     └── README.md                      # Detailed guide on multi-cluster Skupper VAN architecture
+└── tailscale/                         # Standalone edge kind cluster + Headscale / Tailscale Mesh VPN profile
+    └── README.md                      # Detailed guide on multi-cluster Headscale / Tailscale architecture
 ```
 
 ---
@@ -163,6 +167,7 @@ The scripts and `mise` tasks accept a deployment profile/type parameter (`--prof
 | **`istio-tunnel`** | [`istio-tunnel/`](istio-tunnel/) | [Istio + Reverse Tunnel Multi-Cluster Edge Guide](istio-tunnel/README.md) | Supported |
 | **`wireguard`** | [`wireguard/`](wireguard/) | [WireGuard L3 Tunnel Multi-Cluster Edge Guide](wireguard/README.md) | Supported |
 | **`skupper`** | [`skupper/`](skupper/) | [Skupper Virtual Application Network (VAN) Edge Guide](skupper/README.md) | Supported |
+| **`tailscale`** (alias: `headscale`) | [`tailscale/`](tailscale/) | [Headscale / Tailscale Mesh VPN Edge Guide](tailscale/README.md) | Supported |
 
 ---
 

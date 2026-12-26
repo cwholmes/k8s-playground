@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="Add and join a new edge node to the main Kubernetes cluster using the specified edge deployment profile"
-#USAGE flag "-P --profile <profile>" default="openyurt" help="Edge deployment profile to use (supported: openyurt, istio-tunnel, wireguard, skupper)"
-#USAGE flag "-t --type <type>" help="Edge deployment type to use (supported: openyurt, istio-tunnel, wireguard, skupper)"
+#USAGE flag "-P --profile <profile>" default="openyurt" help="Edge deployment profile to use (supported: openyurt, istio-tunnel, wireguard, skupper, tailscale)"
+#USAGE flag "-t --type <type>" help="Edge deployment type to use (supported: openyurt, istio-tunnel, wireguard, skupper, tailscale)"
 #USAGE flag "-n --name <name>" help="Name of the edge node (auto-generated if omitted)"
 #USAGE flag "-p --pool <pool>" default="edge-pool" help="Edge node pool/group to assign the edge node to"
 #USAGE flag "--autonomy <autonomy>" default="true" help="Enable edge node autonomy (true/false)"

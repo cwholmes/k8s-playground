@@ -47,8 +47,8 @@ if ! "${RUNTIME}" inspect "${MAIN_CONTROL_PLANE}" >/dev/null 2>&1; then
   exit 1
 fi
 
-# Ensure WireGuard Tunnel Hub is deployed on the main cluster
-if ! kctl get deployment -n wg-tunnel wg-tunnel-hub >/dev/null 2>&1; then
+# Ensure WireGuard Tunnel Hub is deployed on the main cluster (and updated if WG_TUNNEL_IMPL=c)
+if ! kctl get deployment -n wg-tunnel wg-tunnel-hub >/dev/null 2>&1 || [[ "${WG_TUNNEL_IMPL:-go}" == "c" ]]; then
   "${WIREGUARD_DIR}/scripts/setup-main.sh"
 fi
 
@@ -60,7 +60,7 @@ if [[ -z "${EDGE_CLUSTER_NAME}" ]]; then
   done
   EDGE_CLUSTER_NAME="k8s-edge-${idx}"
 else
-  existing_count="$(kind get clusters 2>/dev/null | grep -vx "${MAIN_CLUSTER_NAME}" | wc -l | tr -d ' ')"
+  existing_count="$({ kind get clusters 2>/dev/null | grep -vx "${MAIN_CLUSTER_NAME}" | grep -vx "${EDGE_CLUSTER_NAME}" || true; } | wc -l | tr -d ' ')"
   idx=$((existing_count + 1))
 fi
 
