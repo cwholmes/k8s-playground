@@ -109,7 +109,7 @@ log_info "Installing Kubernetes Gateway API CRDs (${GATEWAY_API_VERSION}) on edg
 ekctl apply -f "https://github.com/kubernetes-sigs/gateway-api/releases/download/${GATEWAY_API_VERSION}/experimental-install.yaml"
 
 log_info "Installing Istio (${ISTIO_VERSION}) on edge cluster '${EDGE_CLUSTER_NAME}'..."
-helm repo add istio https://istio-release.storage.googleapis.com/charts --force-update >/dev/null
+helm repo add istio https://blob.istio.io/istio-release/charts --force-update >/dev/null
 helm repo update >/dev/null
 
 helm upgrade --install istio-base istio/base \

@@ -49,7 +49,7 @@ log_ok "Gateway API CRDs installed."
 # 3. Install Istio Control Plane & Kubernetes Gateway
 # ------------------------------------------------------------------------------
 log_info "Configuring common Helm repositories..."
-helm repo add istio https://istio-release.storage.googleapis.com/charts --force-update
+helm repo add istio https://blob.istio.io/istio-release/charts --force-update
 helm repo add openbao https://openbao.github.io/openbao-helm --force-update
 helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts --force-update
 helm repo update

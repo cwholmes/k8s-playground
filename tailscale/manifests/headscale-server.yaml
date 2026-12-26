@@ -29,7 +29,7 @@ spec:
         workload-tier: "cloud"
       containers:
         - name: headscale
-          image: headscale/headscale:0.25.1
+          image: headscale/headscale:0.29.9
           imagePullPolicy: IfNotPresent
           command: ["headscale"]
           args: ["serve"]

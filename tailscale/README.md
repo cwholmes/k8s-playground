@@ -9,7 +9,7 @@ Using a self-hosted **[Headscale](https://headscale.net/)** coordination server 
 ## Architecture Overview
 
 1. **Self-Hosted Headscale Control Plane (`headscale` on `k8s-main`)**:
-   - Runs in namespace `tailscale` on the main cluster (`headscale/headscale:0.25.1`), exposed via NodePort (`:30880`) and the Istio Kubernetes Gateway (`http://headscale.127.0.0.1.nip.io:8080`).
+   - Runs in namespace `tailscale` on the main cluster (`headscale/headscale:0.29.9`), exposed via NodePort (`:30880`) and the Istio Kubernetes Gateway (`http://headscale.127.0.0.1.nip.io:8080`).
    - Manages the private tailnet (`100.64.0.0/10`), pre-authentication keys (`k8s-edge` user), ACLs, and subnet route auto-approval (`policy.json`) with zero dependency on the external Tailscale SaaS control plane.
 2. **Main Cluster Tailscale Hub Subnet Router (`tailscale-hub`)**:
    - Runs on `k8s-main-control-plane` (`hostNetwork: true`, `TS_USERSPACE=false`) and joins Headscale as node `k8s-main`.

@@ -29,8 +29,8 @@ else
 fi
 
 NODES_JSON="$(kctl exec -n tailscale deployment/headscale -- headscale nodes list -o json)"
-MAIN_ONLINE="$(echo "${NODES_JSON}" | jq -r '.[] | select(.given_name == "k8s-main" or .name == "k8s-main") | .online' | head -n1)"
-MAIN_TS_IP="$(echo "${NODES_JSON}" | jq -r '.[] | select(.given_name == "k8s-main" or .name == "k8s-main") | .ip_addresses[] | select(startswith("100."))' | head -n1)"
+MAIN_ONLINE="$(echo "${NODES_JSON}" | jq -r '. // [] | .[] | select(.given_name == "k8s-main" or .name == "k8s-main") | .online' | head -n1)"
+MAIN_TS_IP="$(echo "${NODES_JSON}" | jq -r '. // [] | .[] | select(.given_name == "k8s-main" or .name == "k8s-main") | .ip_addresses[] | select(startswith("100."))' | head -n1)"
 
 if [[ "${MAIN_ONLINE}" == "true" && -n "${MAIN_TS_IP}" ]]; then
   log_ok "Headscale reports 'k8s-main' online at ${MAIN_TS_IP}."
@@ -55,9 +55,9 @@ for cluster in ${EDGE_CLUSTERS}; do
   kubectl --context "kind-${cluster}" wait --for=condition=Ready pod -n default -l "app.kubernetes.io/name=conn-tester,app.kubernetes.io/component=edge" --timeout=120s
 
   EDGE_ONLINE="$(kctl exec -n tailscale deployment/headscale -- headscale nodes list -o json \
-    | jq -r --arg n "${cluster}" '.[] | select(.given_name == $n or .name == $n) | .online' | head -n1)"
+    | jq -r --arg n "${cluster}" '. // [] | .[] | select(.given_name == $n or .name == $n) | .online' | head -n1)"
   EDGE_TS_IP="$(kctl exec -n tailscale deployment/headscale -- headscale nodes list -o json \
-    | jq -r --arg n "${cluster}" '.[] | select(.given_name == $n or .name == $n) | .ip_addresses[] | select(startswith("100."))' | head -n1)"
+    | jq -r --arg n "${cluster}" '. // [] | .[] | select(.given_name == $n or .name == $n) | .ip_addresses[] | select(startswith("100."))' | head -n1)"
 
   if [[ "${EDGE_ONLINE}" == "true" && -n "${EDGE_TS_IP}" ]]; then
     log_ok "Edge cluster '${cluster}' is online in Headscale (${EDGE_TS_IP}) with Tailscale Spoke and conn-tester-edge Ready."

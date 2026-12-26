@@ -35,7 +35,7 @@ fi
 # Best-effort deregistration of the edge node from the main cluster Headscale control plane
 if kctl get deployment -n tailscale headscale >/dev/null 2>&1; then
   NODE_IDS="$(kctl exec -n tailscale deployment/headscale -- headscale nodes list -o json 2>/dev/null \
-    | jq -r --arg n "${EDGE_CLUSTER_NAME}" '.[] | select(.given_name == $n or .name == $n) | .id' || true)"
+    | jq -r --arg n "${EDGE_CLUSTER_NAME}" '. // [] | .[] | select(.given_name == $n or .name == $n) | .id' || true)"
   for node_id in ${NODE_IDS}; do
     log_info "Deregistering node '${EDGE_CLUSTER_NAME}' (id=${node_id}) from Headscale..."
     kctl exec -n tailscale deployment/headscale -- headscale nodes delete --identifier "${node_id}" --force >/dev/null 2>&1 || true

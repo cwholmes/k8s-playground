@@ -13,7 +13,7 @@ require_tools kubectl jq
 RUNTIME="$(detect_container_runtime)"
 MAIN_CLUSTER_NAME="${CLUSTER_NAME:-k8s-main}"
 MAIN_CONTROL_PLANE="${MAIN_CLUSTER_NAME}-control-plane"
-HEADSCALE_IMAGE="${HEADSCALE_IMAGE:-headscale/headscale:0.25.1}"
+HEADSCALE_IMAGE="${HEADSCALE_IMAGE:-headscale/headscale:0.29.9}"
 TAILSCALE_IMAGE="${TAILSCALE_IMAGE:-tailscale/tailscale:v1.80.3}"
 HEADSCALE_USER="${HEADSCALE_USER:-k8s-edge}"
 
@@ -63,7 +63,9 @@ data:
       update_frequency: 24h
 
     disable_check_updates: true
-    ephemeral_node_inactivity_timeout: 30m
+    node:
+      ephemeral:
+        inactivity_timeout: 30m
 
     database:
       type: sqlite
@@ -120,7 +122,7 @@ EOF
 
 log_info "Deploying Headscale control plane ('headscale') and Istio Gateway routes on main cluster..."
 kctl apply -f "${TAILSCALE_DIR}/manifests/headscale-server.yaml"
-if [[ "${HEADSCALE_IMAGE}" != "headscale/headscale:0.25.1" ]]; then
+if [[ "${HEADSCALE_IMAGE}" != "headscale/headscale:0.29.9" ]]; then
   kctl set image deployment/headscale -n tailscale "headscale=${HEADSCALE_IMAGE}"
 fi
 
@@ -145,11 +147,11 @@ log_ok "Headscale control plane is Ready (${HEADSCALE_URL})."
 # ------------------------------------------------------------------------------
 # 2. Ensure Headscale User & Reusable Pre-Auth Key Exist
 # ------------------------------------------------------------------------------
-USER_ID="$(kctl exec -n tailscale deployment/headscale -- headscale users list -o json | jq -r --arg u "${HEADSCALE_USER}" '.[] | select(.name == $u) | .id' | head -n1)"
+USER_ID="$(kctl exec -n tailscale deployment/headscale -- headscale users list -o json | jq -r --arg u "${HEADSCALE_USER}" '. // [] | .[] | select(.name == $u) | .id' | head -n1)"
 if [[ -z "${USER_ID}" ]]; then
   log_info "Creating Headscale user '${HEADSCALE_USER}'..."
   kctl exec -n tailscale deployment/headscale -- headscale users create "${HEADSCALE_USER}" >/dev/null
-  USER_ID="$(kctl exec -n tailscale deployment/headscale -- headscale users list -o json | jq -r --arg u "${HEADSCALE_USER}" '.[] | select(.name == $u) | .id' | head -n1)"
+  USER_ID="$(kctl exec -n tailscale deployment/headscale -- headscale users list -o json | jq -r --arg u "${HEADSCALE_USER}" '. // [] | .[] | select(.name == $u) | .id' | head -n1)"
 fi
 
 if [[ -z "${USER_ID}" ]]; then
@@ -174,7 +176,7 @@ kctl create secret generic tailscale-auth \
   --dry-run=client -o yaml | kctl apply -f -
 
 # Remove any stale 'k8s-main' node registration before starting tailscale-hub
-STALE_MAIN_IDS="$(kctl exec -n tailscale deployment/headscale -- headscale nodes list -o json | jq -r '.[] | select(.given_name == "k8s-main" or .name == "k8s-main") | .id')"
+STALE_MAIN_IDS="$(kctl exec -n tailscale deployment/headscale -- headscale nodes list -o json | jq -r '. // [] | .[] | select(.given_name == "k8s-main" or .name == "k8s-main") | .id')"
 for stale_id in ${STALE_MAIN_IDS}; do
   kctl exec -n tailscale deployment/headscale -- headscale nodes delete --identifier "${stale_id}" --force >/dev/null 2>&1 || true
 done
@@ -287,8 +289,8 @@ MAIN_TAILSCALE_IP=""
 retries=30
 while [[ ${retries} -gt 0 ]]; do
   NODES_JSON="$(kctl exec -n tailscale deployment/headscale -- headscale nodes list -o json 2>/dev/null || echo '[]')"
-  MAIN_NODE_ID="$(echo "${NODES_JSON}" | jq -r '.[] | select(.given_name == "k8s-main" or .name == "k8s-main") | .id' | head -n1)"
-  MAIN_TAILSCALE_IP="$(echo "${NODES_JSON}" | jq -r '.[] | select(.given_name == "k8s-main" or .name == "k8s-main") | .ip_addresses[] | select(startswith("100."))' | head -n1)"
+  MAIN_NODE_ID="$(echo "${NODES_JSON}" | jq -r '. // [] | .[] | select(.given_name == "k8s-main" or .name == "k8s-main") | .id' | head -n1)"
+  MAIN_TAILSCALE_IP="$(echo "${NODES_JSON}" | jq -r '. // [] | .[] | select(.given_name == "k8s-main" or .name == "k8s-main") | .ip_addresses[] | select(startswith("100."))' | head -n1)"
   if [[ -n "${MAIN_NODE_ID}" && -n "${MAIN_TAILSCALE_IP}" ]]; then
     break
   fi

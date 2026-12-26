@@ -137,7 +137,7 @@ done
 PREAUTH_KEY="$(kctl get secret tailscale-auth -n tailscale -o jsonpath='{.data.TS_AUTHKEY}' 2>/dev/null | base64 -d || true)"
 if [[ -z "${PREAUTH_KEY}" ]]; then
   HEADSCALE_USER="${HEADSCALE_USER:-k8s-edge}"
-  USER_ID="$(kctl exec -n tailscale deployment/headscale -- headscale users list -o json | jq -r --arg u "${HEADSCALE_USER}" '.[] | select(.name == $u) | .id' | head -n1)"
+  USER_ID="$(kctl exec -n tailscale deployment/headscale -- headscale users list -o json | jq -r --arg u "${HEADSCALE_USER}" '. // [] | .[] | select(.name == $u) | .id' | head -n1)"
   PREAUTH_KEY="$(kctl exec -n tailscale deployment/headscale -- headscale preauthkeys create --user "${USER_ID}" --reusable --expiration 720h -o json | jq -r '.key')"
 fi
 
@@ -147,7 +147,7 @@ if [[ -z "${PREAUTH_KEY}" || "${PREAUTH_KEY}" == "null" ]]; then
 fi
 
 # Clean up any stale Headscale node record with the same name so registration stays deterministic
-STALE_EDGE_IDS="$(kctl exec -n tailscale deployment/headscale -- headscale nodes list -o json | jq -r --arg n "${EDGE_CLUSTER_NAME}" '.[] | select(.given_name == $n or .name == $n) | .id')"
+STALE_EDGE_IDS="$(kctl exec -n tailscale deployment/headscale -- headscale nodes list -o json | jq -r --arg n "${EDGE_CLUSTER_NAME}" '. // [] | .[] | select(.given_name == $n or .name == $n) | .id')"
 for stale_id in ${STALE_EDGE_IDS}; do
   kctl exec -n tailscale deployment/headscale -- headscale nodes delete --identifier "${stale_id}" --force >/dev/null 2>&1 || true
 done
@@ -261,9 +261,9 @@ MAIN_TAILSCALE_IP=""
 retries=30
 while [[ ${retries} -gt 0 ]]; do
   NODES_JSON="$(kctl exec -n tailscale deployment/headscale -- headscale nodes list -o json 2>/dev/null || echo '[]')"
-  EDGE_NODE_ID="$(echo "${NODES_JSON}" | jq -r --arg n "${EDGE_CLUSTER_NAME}" '.[] | select(.given_name == $n or .name == $n) | .id' | head -n1)"
-  EDGE_TAILSCALE_IP="$(echo "${NODES_JSON}" | jq -r --arg n "${EDGE_CLUSTER_NAME}" '.[] | select(.given_name == $n or .name == $n) | .ip_addresses[] | select(startswith("100."))' | head -n1)"
-  MAIN_TAILSCALE_IP="$(echo "${NODES_JSON}" | jq -r '.[] | select(.given_name == "k8s-main" or .name == "k8s-main") | .ip_addresses[] | select(startswith("100."))' | head -n1)"
+  EDGE_NODE_ID="$(echo "${NODES_JSON}" | jq -r --arg n "${EDGE_CLUSTER_NAME}" '. // [] | .[] | select(.given_name == $n or .name == $n) | .id' | head -n1)"
+  EDGE_TAILSCALE_IP="$(echo "${NODES_JSON}" | jq -r --arg n "${EDGE_CLUSTER_NAME}" '. // [] | .[] | select(.given_name == $n or .name == $n) | .ip_addresses[] | select(startswith("100."))' | head -n1)"
+  MAIN_TAILSCALE_IP="$(echo "${NODES_JSON}" | jq -r '. // [] | .[] | select(.given_name == "k8s-main" or .name == "k8s-main") | .ip_addresses[] | select(startswith("100."))' | head -n1)"
   if [[ -n "${EDGE_NODE_ID}" && -n "${EDGE_TAILSCALE_IP}" && -n "${MAIN_TAILSCALE_IP}" ]]; then
     break
   fi
