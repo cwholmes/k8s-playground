@@ -1,0 +1,165 @@
+# Custom Mock GPU Kubernetes Device Plugin (DaemonSet) + KubeVirt virt-launcher GPU Webhook
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gpu-system
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: mock-gpu-device-plugin
+  namespace: gpu-system
+  labels:
+    app.kubernetes.io/name: mock-gpu-device-plugin
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mock-gpu-device-plugin
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mock-gpu-device-plugin
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9400"
+        prometheus.io/path: "/metrics"
+    spec:
+      tolerations:
+        - operator: Exists
+      nodeSelector:
+        k8s-playground.io/gpu-enabled: "true"
+      containers:
+        - name: mock-gpu-plugin
+          image: mock-gpu-plugin:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--mode=plugin"
+          securityContext:
+            privileged: true
+          env:
+            - name: GPU_RESOURCE_NAME
+              value: "nvidia.com/gpu"
+            - name: GPU_MODEL_NAME
+              value: "NVIDIA-L4-MOCK"
+            - name: GPU_COUNT
+              value: "2"
+            - name: GPU_MEMORY_MIB
+              value: "24576"
+            - name: METRICS_PORT
+              value: "9400"
+            - name: CLUSTER_NAME
+              value: "__EDGE_CLUSTER_NAME__"
+            - name: EDGE_POOL
+              value: "__EDGE_POOL__"
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          ports:
+            - name: dcgm-metrics
+              containerPort: 9400
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 9400
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          volumeMounts:
+            - name: device-plugin
+              mountPath: /var/lib/kubelet/device-plugins
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+      volumes:
+        - name: device-plugin
+          hostPath:
+            path: /var/lib/kubelet/device-plugins
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-gpu-dcgm-exporter
+  namespace: gpu-system
+  labels:
+    app.kubernetes.io/name: mock-gpu-device-plugin
+spec:
+  selector:
+    app.kubernetes.io/name: mock-gpu-device-plugin
+  ports:
+    - name: metrics
+      port: 9400
+      targetPort: 9400
+      protocol: TCP
+---
+# MutatingAdmissionWebhook that injects nvidia.com/gpu requests/limits into KubeVirt virt-launcher
+# compute containers when a VirtualMachine carries gpu.k8s-playground.io/count annotations.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mock-gpu-webhook
+  namespace: gpu-system
+  labels:
+    app.kubernetes.io/name: mock-gpu-webhook
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mock-gpu-webhook
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mock-gpu-webhook
+    spec:
+      containers:
+        - name: webhook
+          image: mock-gpu-plugin:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--mode=webhook"
+          env:
+            - name: PORT
+              value: "8443"
+            - name: GPU_RESOURCE_NAME
+              value: "nvidia.com/gpu"
+            - name: TLS_CERT_FILE
+              value: "/certs/tls.crt"
+            - name: TLS_KEY_FILE
+              value: "/certs/tls.key"
+          ports:
+            - name: https
+              containerPort: 8443
+              protocol: TCP
+          volumeMounts:
+            - name: certs
+              mountPath: /certs
+              readOnly: true
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+      volumes:
+        - name: certs
+          secret:
+            secretName: mock-gpu-webhook-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-gpu-webhook
+  namespace: gpu-system
+spec:
+  selector:
+    app.kubernetes.io/name: mock-gpu-webhook
+  ports:
+    - name: https
+      port: 443
+      targetPort: 8443
+      protocol: TCP

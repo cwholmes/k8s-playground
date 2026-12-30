@@ -111,10 +111,12 @@ sequenceDiagram
 ├── mise.wireguard.toml                # Mise environment profile for WireGuard L3 Tunnel (`mise -P wireguard ...`)
 ├── mise.skupper.toml                  # Mise environment profile for Skupper VAN (`mise -P skupper ...`)
 ├── mise.tailscale.toml                # Mise environment profile for Headscale / Tailscale Mesh (`mise -P tailscale ...`)
+├── mise.kubevirt-gpu.toml             # Mise environment profile for Real-VM KubeVirt GPU Edge Fleet (`mise -P kubevirt-gpu ...`)
 ├── apps/
 │   ├── conn-tester/                   # Go connectivity testing service (/ping & /proxy), Dockerfile, and unit tests
 │   ├── wg-tunnel/                     # Go WireGuard L3 tunnel controller (/status, /peers, /routes), Dockerfile, and unit tests
-│   └── wg-tunnel-c/                   # C WireGuard L3 tunnel controller using the embeddable WireGuard C library & Netlink directly
+│   ├── wg-tunnel-c/                   # C WireGuard L3 tunnel controller using the embeddable WireGuard C library & Netlink directly
+│   └── mock-gpu-plugin/               # Go Kubernetes v1beta1 GPU Device Plugin, DCGM exporter, KubeVirt webhook & VM failover router
 ├── mise-tasks/                        # Executable mise tasks accepting --profile / --type
 │   ├── setup-main                     # Provision main cluster + common cloud stack + profile edge control plane
 │   ├── add-edge                       # Provision and join an edge node using the selected profile
@@ -153,6 +155,9 @@ sequenceDiagram
     └── README.md                      # Detailed guide on multi-cluster Skupper VAN architecture
 └── tailscale/                         # Standalone edge kind cluster + Headscale / Tailscale Mesh VPN profile
     └── README.md                      # Detailed guide on multi-cluster Headscale / Tailscale architecture
+└── kubevirt-gpu/                      # Real Lima VM clusters + KubeVirt + Mock GPU Plugin + Karmada + WireGuard failover profile
+    ├── README.md                      # Quick-start guide for real-VM KubeVirt GPU edge fleet
+    └── ARCHITECTURE.md                # Detailed architecture, GPU scheduling, observability & automatic VM connection failover guide
 ```
 
 ---
@@ -168,6 +173,7 @@ The scripts and `mise` tasks accept a deployment profile/type parameter (`--prof
 | **`wireguard`** | [`wireguard/`](wireguard/) | [WireGuard L3 Tunnel Multi-Cluster Edge Guide](wireguard/README.md) | Supported |
 | **`skupper`** | [`skupper/`](skupper/) | [Skupper Virtual Application Network (VAN) Edge Guide](skupper/README.md) | Supported |
 | **`tailscale`** (alias: `headscale`) | [`tailscale/`](tailscale/) | [Headscale / Tailscale Mesh VPN Edge Guide](tailscale/README.md) | Supported |
+| **`kubevirt-gpu`** (alias: `kubevirt`) | [`kubevirt-gpu/`](kubevirt-gpu/) | [Real-VM KubeVirt GPU Edge Fleet Guide](kubevirt-gpu/README.md) & [Architecture Doc](kubevirt-gpu/ARCHITECTURE.md) | Supported |
 
 ---
 

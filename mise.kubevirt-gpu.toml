@@ -1,0 +1,6 @@
+# Mise profile for Real-VM KubeVirt GPU Edge Fleet deployments (use with `mise -P kubevirt-gpu run <task>`)
+[env]
+EDGE_PROFILE = "kubevirt-gpu"
+DEPLOYMENT_TYPE = "kubevirt-gpu"
+CLUSTER_PROVIDER = "lima"
+DEFAULT_EDGE_POOL = "gpu-edge-pool"

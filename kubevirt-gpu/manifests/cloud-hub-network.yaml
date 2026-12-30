@@ -1,0 +1,389 @@
+# Control Plane Hub Networking, VM Failover Router & Istio Gateway Routing (k8s-main)
+# 1. wg-tunnel-hub       : WireGuard L3 Hub (10.100.0.1/24) connecting all edge VM clusters
+# 2. vm-failover-router  : Health-probes edge KubeVirt VM endpoints over wg0 and syncs Endpoints/gpu-vm-edge
+# 3. gpu-vm-edge Service : Selectorless Kubernetes Service fronted by Istio main-gateway + DestinationRule outlierDetection
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: wg-tunnel
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kubevirt-hub
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wg-tunnel-hub
+  namespace: wg-tunnel
+  labels:
+    app.kubernetes.io/name: wg-tunnel
+    app.kubernetes.io/component: hub
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wg-tunnel
+      app.kubernetes.io/component: hub
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wg-tunnel
+        app.kubernetes.io/component: hub
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        workload-tier: "cloud"
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: wg-tunnel
+          image: wg-tunnel:latest
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            privileged: true
+            capabilities:
+              add:
+                - NET_ADMIN
+                - SYS_MODULE
+          env:
+            - name: PORT
+              value: "8090"
+            - name: SERVICE_NAME
+              value: "wg-tunnel-hub"
+            - name: CLUSTER_NAME
+              value: "k8s-main"
+            - name: WG_ROLE
+              value: "hub"
+            - name: WG_INTERFACE
+              value: "wg0"
+            - name: WG_ADDRESS
+              value: "10.100.0.1/24"
+            - name: WG_LISTEN_PORT
+              value: "51820"
+            - name: WG_LOCAL_CIDRS
+              value: "10.244.0.0/16,10.96.0.0/12"
+            - name: WG_MASQUERADE
+              value: "true"
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          ports:
+            - name: http-api
+              containerPort: 8090
+              protocol: TCP
+            - name: wireguard
+              containerPort: 51820
+              protocol: UDP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8090
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8090
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wg-tunnel-hub
+  namespace: wg-tunnel
+  labels:
+    app.kubernetes.io/name: wg-tunnel
+    app.kubernetes.io/component: hub
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: wg-tunnel
+    app.kubernetes.io/component: hub
+  ports:
+    - name: http-api
+      port: 8090
+      targetPort: 8090
+      nodePort: 30580
+      protocol: TCP
+---
+# RBAC for Control-Plane VM Failover Router to manage Endpoints/gpu-vm-edge
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vm-failover-router
+  namespace: kubevirt-hub
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vm-failover-endpoints-manager
+  namespace: default
+rules:
+  - apiGroups: [""]
+    resources: ["endpoints"]
+    resourceNames: ["gpu-vm-edge"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["endpoints"]
+    verbs: ["create", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vm-failover-endpoints-manager
+  namespace: default
+subjects:
+  - kind: ServiceAccount
+    name: vm-failover-router
+    namespace: kubevirt-hub
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: vm-failover-endpoints-manager
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vm-failover-router
+  namespace: kubevirt-hub
+  labels:
+    app.kubernetes.io/name: vm-failover-router
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vm-failover-router
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vm-failover-router
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8095"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: vm-failover-router
+      nodeSelector:
+        workload-tier: "cloud"
+      containers:
+        - name: router
+          image: mock-gpu-plugin:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--mode=router"
+          env:
+            - name: PORT
+              value: "8095"
+            - name: TARGET_NAMESPACE
+              value: "default"
+            - name: TARGET_SERVICE
+              value: "gpu-vm-edge"
+            - name: RECONCILE_INTERVAL_SECONDS
+              value: "3"
+          ports:
+            - name: http
+              containerPort: 8095
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8095
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vm-failover-router
+  namespace: kubevirt-hub
+  labels:
+    app.kubernetes.io/name: vm-failover-router
+spec:
+  selector:
+    app.kubernetes.io/name: vm-failover-router
+  ports:
+    - name: http
+      port: 8095
+      targetPort: 8095
+      protocol: TCP
+---
+# Selectorless Service whose Endpoints are dynamically reconciled by vm-failover-router
+# to point at whichever edge cluster currently runs the healthy KubeVirt GPU VM over wg0.
+apiVersion: v1
+kind: Service
+metadata:
+  name: gpu-vm-edge
+  namespace: default
+  labels:
+    app.kubernetes.io/name: gpu-vm-edge
+    app.kubernetes.io/component: kubevirt-vm-failover
+spec:
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 30900
+      protocol: TCP
+---
+# Defense-in-depth data-plane fast failover via Istio Envoy outlierDetection
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: gpu-vm-edge-failover
+  namespace: default
+spec:
+  host: gpu-vm-edge.default.svc.cluster.local
+  trafficPolicy:
+    connectionPool:
+      tcp:
+        connectTimeout: 2s
+      http:
+        http1MaxPendingRequests: 100
+        maxRetries: 3
+    outlierDetection:
+      consecutive5xxErrors: 1
+      consecutiveGatewayErrors: 1
+      interval: 3s
+      baseEjectionTime: 15s
+      maxEjectionPercent: 100
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: allow-istio-ingress-to-wg-tunnel
+  namespace: wg-tunnel
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: istio-ingress
+  to:
+    - group: ""
+      kind: Service
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: allow-istio-ingress-to-kubevirt-hub
+  namespace: kubevirt-hub
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: istio-ingress
+  to:
+    - group: ""
+      kind: Service
+---
+# Expose the active KubeVirt GPU VM via Control Plane Istio Gateway: http://gpu-vm.127.0.0.1.nip.io:8080
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: gpu-vm-edge-route
+  namespace: default
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: istio-ingress
+      sectionName: http
+  hostnames:
+    - "gpu-vm.127.0.0.1.nip.io"
+    - "gpu-vm.localhost"
+    - "gpu-vm.local"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: gpu-vm-edge
+          port: 8080
+---
+# Expose WireGuard Hub status API: http://wg-tunnel.127.0.0.1.nip.io:8080
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: wg-tunnel-api-route
+  namespace: wg-tunnel
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: istio-ingress
+      sectionName: http
+  hostnames:
+    - "wg-tunnel.127.0.0.1.nip.io"
+    - "wg-tunnel.localhost"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: wg-tunnel-hub
+          port: 8090
+---
+# Expose VM Failover Router status & metrics API: http://gpu-router.127.0.0.1.nip.io:8080
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: gpu-router-api-route
+  namespace: kubevirt-hub
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: istio-ingress
+      sectionName: http
+  hostnames:
+    - "gpu-router.127.0.0.1.nip.io"
+    - "gpu-router.localhost"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: vm-failover-router
+          port: 8095
+---
+# Expose edge conn-tester over WireGuard: http://edge.127.0.0.1.nip.io:8080
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: wg-edge-route
+  namespace: default
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: istio-ingress
+      sectionName: http
+  hostnames:
+    - "edge.127.0.0.1.nip.io"
+    - "edge.localhost"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: conn-tester-edge
+          port: 8080

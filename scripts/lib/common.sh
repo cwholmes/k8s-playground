@@ -9,7 +9,7 @@ readonly COLOR_WARN="\033[1;33m"
 readonly COLOR_ERR="\033[1;31m"
 
 # Supported edge deployment types/profiles (additional types can be added here later)
-readonly SUPPORTED_DEPLOYMENT_TYPES=("openyurt" "istio-tunnel" "wireguard" "skupper" "tailscale")
+readonly SUPPORTED_DEPLOYMENT_TYPES=("openyurt" "istio-tunnel" "wireguard" "skupper" "tailscale" "kubevirt-gpu")
 readonly DEFAULT_DEPLOYMENT_TYPE="openyurt"
 
 log_info() {
@@ -32,9 +32,11 @@ log_err() {
 resolve_deployment_type() {
   local requested="${1:-${EDGE_PROFILE:-${DEPLOYMENT_TYPE:-${DEFAULT_DEPLOYMENT_TYPE}}}}"
 
-  # Allow 'headscale' as a friendly alias for the 'tailscale' (Headscale/Tailscale) profile
+  # Allow friendly aliases for multi-cluster profiles
   if [[ "${requested}" == "headscale" ]]; then
     requested="tailscale"
+  elif [[ "${requested}" == "kubevirt" ]]; then
+    requested="kubevirt-gpu"
   fi
 
   for supported in "${SUPPORTED_DEPLOYMENT_TYPES[@]}"; do
@@ -100,9 +102,32 @@ require_tools() {
   fi
 }
 
-# Return the kubectl context name for the main kind cluster
+# Return the active cluster provider ('kind' by default, 'lima' for VM-based profiles like kubevirt-gpu)
+cluster_provider() {
+  if [[ -n "${CLUSTER_PROVIDER:-}" ]]; then
+    echo "${CLUSTER_PROVIDER}"
+    return 0
+  fi
+  local profile="${DEPLOYMENT_TYPE:-${EDGE_PROFILE:-}}"
+  if [[ "${profile}" == "kubevirt-gpu" || "${profile}" == "kubevirt" ]]; then
+    echo "lima"
+    return 0
+  fi
+  echo "kind"
+}
+
+# Return the kubectl context name for the main cluster
 kube_context() {
-  echo "kind-${CLUSTER_NAME:-k8s-main}"
+  if [[ -n "${KUBE_CONTEXT:-}" ]]; then
+    echo "${KUBE_CONTEXT}"
+    return 0
+  fi
+  local cluster="${CLUSTER_NAME:-k8s-main}"
+  if [[ "$(cluster_provider)" == "lima" ]]; then
+    echo "lima-${cluster}"
+  else
+    echo "kind-${cluster}"
+  fi
 }
 
 # Wrapper for kubectl targeting the main cluster context
@@ -155,6 +180,98 @@ load_image_to_node() {
   "${runtime}" save "${image}" | "${runtime}" exec -i "${node_container}" ctr --namespace=k8s.io images import - >/dev/null
 }
 
+# Load a local container image into a Lima VM's containerd (k8s.io namespace)
+load_image_to_lima_vm() {
+  local vm_name="$1"
+  local image="$2"
+  local runtime
+  runtime="$(detect_container_runtime)"
+
+  log_info "Loading image '${image}' into Lima VM '${vm_name}'..."
+  "${runtime}" save "${image}" | limactl shell "${vm_name}" sudo ctr --namespace=k8s.io images import - >/dev/null
+}
+
+# Check if a Lima VM exists
+lima_vm_exists() {
+  local vm_name="$1"
+  limactl list -q 2>/dev/null | grep -qx "${vm_name}"
+}
+
+# Return the IPv4 address of a Lima VM on the lima:user-v2 inter-VM network (or primary IP)
+lima_vm_ip() {
+  local vm_name="$1"
+  limactl shell "${vm_name}" sh -c '
+    ip -4 -o addr show dev lima0 2>/dev/null | awk "{print \$4}" | cut -d/ -f1 | head -n1
+  ' | tr -d '\r\n'
+}
+
+# Merge a Lima VM's exported kubeconfig into ~/.kube/config under a deterministic context name
+merge_lima_kubeconfig() {
+  local vm_name="$1"
+  local context_name="$2"
+  local api_port="${3:-}"
+  local host_kubeconfig="${HOME}/.kube/config"
+  mkdir -p "${HOME}/.kube"
+
+  local vm_dir
+  vm_dir="$(limactl list "${vm_name}" --format '{{.Dir}}')"
+  local src_kubeconfig="${vm_dir}/copied-from-guest/kubeconfig.yaml"
+  if [[ ! -f "${src_kubeconfig}" ]]; then
+    log_err "Expected Lima kubeconfig not found at ${src_kubeconfig}"
+    return 1
+  fi
+
+  local tmp_cfg
+  tmp_cfg="$(mktemp)"
+  cp "${src_kubeconfig}" "${tmp_cfg}"
+
+  if [[ -n "${api_port}" ]]; then
+    sed -i.bak -E "s|server: https://[^:]+:[0-9]+|server: https://127.0.0.1:${api_port}|g" "${tmp_cfg}"
+    rm -f "${tmp_cfg}.bak"
+  fi
+
+  # Rename cluster, user, and context so multiple Lima clusters coexist cleanly in ~/.kube/config
+  local orig_cluster orig_user orig_ctx
+  orig_ctx="$(KUBECONFIG="${tmp_cfg}" kubectl config current-context)"
+  orig_cluster="$(KUBECONFIG="${tmp_cfg}" kubectl config view -o jsonpath="{.contexts[?(@.name==\"${orig_ctx}\")].context.cluster}")"
+  orig_user="$(KUBECONFIG="${tmp_cfg}" kubectl config view -o jsonpath="{.contexts[?(@.name==\"${orig_ctx}\")].context.user}")"
+
+  sed -i.bak \
+    -e "s|name: ${orig_cluster}$|name: ${context_name}|g" \
+    -e "s|cluster: ${orig_cluster}$|cluster: ${context_name}|g" \
+    -e "s|name: ${orig_user}$|name: ${context_name}-admin|g" \
+    -e "s|user: ${orig_user}$|user: ${context_name}-admin|g" \
+    -e "s|name: ${orig_ctx}$|name: ${context_name}|g" \
+    -e "s|current-context: ${orig_ctx}$|current-context: ${context_name}|g" \
+    "${tmp_cfg}"
+  rm -f "${tmp_cfg}.bak"
+
+  if [[ -f "${host_kubeconfig}" ]]; then
+    local merged_cfg
+    merged_cfg="$(mktemp)"
+    kubectl config delete-context "${context_name}" >/dev/null 2>&1 || true
+    kubectl config delete-cluster "${context_name}" >/dev/null 2>&1 || true
+    kubectl config delete-user "${context_name}-admin" >/dev/null 2>&1 || true
+    KUBECONFIG="${host_kubeconfig}:${tmp_cfg}" kubectl config view --flatten > "${merged_cfg}"
+    mv "${merged_cfg}" "${host_kubeconfig}"
+    chmod 600 "${host_kubeconfig}"
+  else
+    mv "${tmp_cfg}" "${host_kubeconfig}"
+    chmod 600 "${host_kubeconfig}"
+    return 0
+  fi
+
+  rm -f "${tmp_cfg}"
+}
+
+# Remove a Lima cluster's entries from ~/.kube/config
+remove_lima_kubeconfig() {
+  local context_name="$1"
+  kubectl config delete-context "${context_name}" >/dev/null 2>&1 || true
+  kubectl config delete-cluster "${context_name}" >/dev/null 2>&1 || true
+  kubectl config delete-user "${context_name}-admin" >/dev/null 2>&1 || true
+}
+
 # Build conn-tester image (if needed) and load it into all running nodes of the main cluster
 ensure_conn_tester_image_loaded() {
   local cluster_name="${CLUSTER_NAME:-k8s-main}"
@@ -164,6 +281,51 @@ ensure_conn_tester_image_loaded() {
 
   if ! "${runtime}" image inspect "${image}" >/dev/null 2>&1; then
     build_conn_tester_image
+  fi
+
+  if [[ "$(cluster_provider)" == "lima" ]]; then
+    local vm
+    for vm in $(limactl list -q 2>/dev/null | grep -E "^${cluster_name}(-worker-[0-9]+)?$" || true); do
+      load_image_to_lima_vm "${vm}" "${image}"
+    done
+    return 0
+  fi
+
+  local node
+  for node in $("${runtime}" ps --filter "label=io.x-k8s.kind.cluster=${cluster_name}" --format '{{.Names}}'); do
+    load_image_to_node "${node}" "${image}"
+  done
+}
+
+# Build the mock-gpu-plugin container image locally
+build_mock_gpu_plugin_image() {
+  local runtime
+  runtime="$(detect_container_runtime)"
+  local repo_root
+  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+  local image="${MOCK_GPU_PLUGIN_IMAGE:-mock-gpu-plugin:latest}"
+
+  log_info "Building mock-gpu-plugin image '${image}' from apps/mock-gpu-plugin..."
+  "${runtime}" build -t "${image}" "${repo_root}/apps/mock-gpu-plugin"
+}
+
+# Build mock-gpu-plugin image (if needed) and load it into all nodes of a cluster
+ensure_mock_gpu_plugin_image_loaded() {
+  local cluster_name="${1:-${CLUSTER_NAME:-k8s-main}}"
+  local image="${MOCK_GPU_PLUGIN_IMAGE:-mock-gpu-plugin:latest}"
+  local runtime
+  runtime="$(detect_container_runtime)"
+
+  if ! "${runtime}" image inspect "${image}" >/dev/null 2>&1; then
+    build_mock_gpu_plugin_image
+  fi
+
+  if [[ "$(cluster_provider)" == "lima" ]]; then
+    local vm
+    for vm in $(limactl list -q 2>/dev/null | grep -E "^${cluster_name}(-worker-[0-9]+)?$" || true); do
+      load_image_to_lima_vm "${vm}" "${image}"
+    done
+    return 0
   fi
 
   local node
@@ -204,6 +366,14 @@ ensure_wg_tunnel_image_loaded() {
 
   if [[ "${current_impl}" != "${impl}" ]]; then
     build_wg_tunnel_image
+  fi
+
+  if [[ "$(cluster_provider)" == "lima" ]]; then
+    local vm
+    for vm in $(limactl list -q 2>/dev/null | grep -E "^${cluster_name}(-worker-[0-9]+)?$" || true); do
+      load_image_to_lima_vm "${vm}" "${image}"
+    done
+    return 0
   fi
 
   local node

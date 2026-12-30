@@ -1,0 +1,28 @@
+# KubeVirt Custom Resource for Edge Clusters
+# Enables LiveMigrate feature gates, Prometheus metrics, and software emulation fallback
+# (add-edge.sh sets useEmulation=false automatically when /dev/kvm is present on the Lima VM).
+apiVersion: kubevirt.io/v1
+kind: KubeVirt
+metadata:
+  name: kubevirt
+  namespace: kubevirt
+spec:
+  certificateRotateStrategy: {}
+  configuration:
+    developerConfiguration:
+      useEmulation: true
+      featureGates:
+        - LiveMigration
+        - HostDevices
+        - GPU
+    migrations:
+      parallelMigrationsPerCluster: "5"
+      parallelOutboundMigrationsPerNode: "2"
+      bandwidthPerMigration: "0"
+      completionTimeoutPerGiB: 800
+      progressTimeout: 150
+  customizeComponents: {}
+  imagePullPolicy: IfNotPresent
+  workloadUpdateStrategy:
+    workloadUpdateMethods:
+      - LiveMigrate

@@ -8,10 +8,23 @@ REPO_ROOT="$(cd "${COMMON_DIR}/.." && pwd)"
 # shellcheck source=../../scripts/lib/common.sh
 source "${REPO_ROOT}/scripts/lib/common.sh"
 
+PROVIDER="$(cluster_provider)"
+CLUSTER_NAME="${CLUSTER_NAME:-k8s-main}"
+
+if [[ "${PROVIDER}" == "lima" ]]; then
+  require_tools limactl
+  if lima_vm_exists "${CLUSTER_NAME}"; then
+    log_info "Deleting main Lima VM cluster '${CLUSTER_NAME}'..."
+    limactl delete -f "${CLUSTER_NAME}"
+  fi
+  remove_lima_kubeconfig "lima-${CLUSTER_NAME}"
+  log_ok "Lima main VM cluster '${CLUSTER_NAME}' has been torn down."
+  exit 0
+fi
+
 require_tools kind
 
 RUNTIME="$(detect_container_runtime)"
-CLUSTER_NAME="${CLUSTER_NAME:-k8s-main}"
 
 log_info "Removing any remaining edge node containers for cluster '${CLUSTER_NAME}'..."
 EDGE_CONTAINERS="$("${RUNTIME}" ps -a \

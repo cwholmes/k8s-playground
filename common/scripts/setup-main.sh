@@ -9,10 +9,15 @@ REPO_ROOT="$(cd "${COMMON_DIR}/.." && pwd)"
 # shellcheck source=../../scripts/lib/common.sh
 source "${REPO_ROOT}/scripts/lib/common.sh"
 
-require_tools kind kubectl helm jq yq
+PROVIDER="$(cluster_provider)"
+if [[ "${PROVIDER}" == "lima" ]]; then
+  require_tools limactl kubectl helm jq yq
+else
+  require_tools kind kubectl helm jq yq
+fi
 
 RUNTIME="$(detect_container_runtime)"
-log_info "Using container runtime: ${RUNTIME}"
+log_info "Using cluster provider: ${PROVIDER} (container image build runtime: ${RUNTIME})"
 
 CLUSTER_NAME="${CLUSTER_NAME:-k8s-main}"
 K8S_NODE_IMAGE="${K8S_NODE_IMAGE:-kindest/node:v1.31.2}"
@@ -22,16 +27,32 @@ OPENBAO_CHART_VERSION="${OPENBAO_CHART_VERSION:-0.10.0}"
 OTEL_COLLECTOR_CHART_VERSION="${OTEL_COLLECTOR_CHART_VERSION:-0.110.0}"
 
 # ------------------------------------------------------------------------------
-# 1. Create the Main Kind Cluster
+# 1. Create the Main Cluster (Lima VM or Kind)
 # ------------------------------------------------------------------------------
-if kind get clusters 2>/dev/null | grep -qx "${CLUSTER_NAME}"; then
-  log_info "Kind cluster '${CLUSTER_NAME}' already exists; skipping creation."
+if [[ "${PROVIDER}" == "lima" ]]; then
+  LIMA_MAIN_TEMPLATE="${LIMA_MAIN_TEMPLATE:-${REPO_ROOT}/kubevirt-gpu/configs/lima-main.yaml}"
+  if lima_vm_exists "${CLUSTER_NAME}"; then
+    log_info "Lima VM '${CLUSTER_NAME}' already exists; ensuring it is started..."
+    limactl start "${CLUSTER_NAME}" >/dev/null 2>&1 || true
+  else
+    log_info "Creating main Lima VM cluster '${CLUSTER_NAME}' using ${LIMA_MAIN_TEMPLATE}..."
+    limactl start --tty=false --name "${CLUSTER_NAME}" "${LIMA_MAIN_TEMPLATE}"
+  fi
+
+  merge_lima_kubeconfig "${CLUSTER_NAME}" "$(kube_context)" "6443"
+  kubectl config use-context "$(kube_context)" >/dev/null 2>&1 || true
+  kctl wait --for=condition=Ready nodes --all --timeout=240s
+  kctl label nodes --all "workload-tier=cloud" "ingress-ready=true" --overwrite
 else
-  log_info "Creating main kind cluster '${CLUSTER_NAME}' (${K8S_NODE_IMAGE})..."
-  kind create cluster \
-    --name "${CLUSTER_NAME}" \
-    --image "${K8S_NODE_IMAGE}" \
-    --config "${COMMON_DIR}/configs/kind-main.yaml"
+  if kind get clusters 2>/dev/null | grep -qx "${CLUSTER_NAME}"; then
+    log_info "Kind cluster '${CLUSTER_NAME}' already exists; skipping creation."
+  else
+    log_info "Creating main kind cluster '${CLUSTER_NAME}' (${K8S_NODE_IMAGE})..."
+    kind create cluster \
+      --name "${CLUSTER_NAME}" \
+      --image "${K8S_NODE_IMAGE}" \
+      --config "${COMMON_DIR}/configs/kind-main.yaml"
+  fi
 fi
 
 kctl cluster-info

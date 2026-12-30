@@ -1,0 +1,217 @@
+# Edge OpenTelemetry Collector for the kubevirt-gpu Profile
+# Collects and forwards three observability layers over the WireGuard L3 tunnel (10.100.0.1:30317):
+#   1. Edge Cluster & Node Health  (hostmetrics + k8s_cluster receivers)
+#   2. GPU Telemetry & Faults      (Prometheus scrape of mock-gpu-dcgm-exporter :9400/metrics)
+#   3. KubeVirt VM Health          (Prometheus scrape of KubeVirt virt-handler / virt-controller :8443/metrics)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: observability
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: edge-otel-agent
+  namespace: observability
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: edge-otel-agent-reader
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "nodes/stats", "nodes/metrics", "pods", "services", "endpoints", "namespaces", "events", "replicationcontrollers"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["daemonsets", "deployments", "replicasets", "statefulsets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["kubevirt.io"]
+    resources: ["virtualmachines", "virtualmachineinstances", "virtualmachineinstancemigrations"]
+    verbs: ["get", "list", "watch"]
+  - nonResourceURLs: ["/metrics"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: edge-otel-agent-reader
+subjects:
+  - kind: ServiceAccount
+    name: edge-otel-agent
+    namespace: observability
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: edge-otel-agent-reader
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: edge-otel-agent-config
+  namespace: observability
+data:
+  relay.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+      hostmetrics:
+        collection_interval: 15s
+        scrapers:
+          cpu: {}
+          memory: {}
+          load: {}
+          filesystem: {}
+          network: {}
+      k8s_cluster:
+        collection_interval: 15s
+        node_conditions_to_report: [Ready, MemoryPressure, DiskPressure, PIDPressure]
+        allocatable_types_to_report: [cpu, memory]
+      prometheus:
+        config:
+          scrape_configs:
+            - job_name: "mock-gpu-dcgm"
+              scrape_interval: 10s
+              static_configs:
+                - targets: ["mock-gpu-dcgm-exporter.gpu-system.svc.cluster.local:9400"]
+            - job_name: "kubevirt-control-plane"
+              scrape_interval: 15s
+              scheme: https
+              tls_config:
+                insecure_skip_verify: true
+              kubernetes_sd_configs:
+                - role: pod
+                  namespaces:
+                    names: ["kubevirt"]
+              relabel_configs:
+                - source_labels: [__meta_kubernetes_pod_label_kubevirt_io]
+                  action: keep
+                  regex: (virt-handler|virt-controller|virt-api)
+                - source_labels: [__meta_kubernetes_pod_ip]
+                  target_label: __address__
+                  replacement: ${1}:8443
+
+    processors:
+      memory_limiter:
+        check_interval: 5s
+        limit_percentage: 80
+        spike_limit_percentage: 25
+      resourcedetection:
+        detectors: [env, system]
+        timeout: 2s
+      resource:
+        attributes:
+          - key: edge.deployment.profile
+            value: "kubevirt-gpu"
+            action: upsert
+          - key: workload.tier
+            value: "edge"
+            action: upsert
+          - key: k8s.cluster.name
+            value: "__EDGE_CLUSTER_NAME__"
+            action: upsert
+          - key: edge.pool
+            value: "__EDGE_POOL__"
+            action: upsert
+      batch:
+        send_batch_size: 512
+        timeout: 5s
+
+    exporters:
+      otlp:
+        endpoint: otel-collector-opentelemetry-collector.observability.svc.cluster.local:4317
+        tls:
+          insecure: true
+
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [memory_limiter, resourcedetection, resource, batch]
+          exporters: [otlp]
+        metrics:
+          receivers: [otlp, hostmetrics, k8s_cluster, prometheus]
+          processors: [memory_limiter, resourcedetection, resource, batch]
+          exporters: [otlp]
+        logs:
+          receivers: [otlp]
+          processors: [memory_limiter, resourcedetection, resource, batch]
+          exporters: [otlp]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: edge-otel-agent
+  namespace: observability
+  labels:
+    app.kubernetes.io/name: edge-otel-agent
+    app.kubernetes.io/component: edge-telemetry
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: edge-otel-agent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: edge-otel-agent
+        app.kubernetes.io/component: edge-telemetry
+    spec:
+      serviceAccountName: edge-otel-agent
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: otel-agent
+          image: otel/opentelemetry-collector-contrib:0.111.0
+          args:
+            - "--config=/conf/relay.yaml"
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "k8s.node.name=$(NODE_NAME),k8s.cluster.name=__EDGE_CLUSTER_NAME__,edge.pool=__EDGE_POOL__"
+          ports:
+            - name: otlp-grpc
+              containerPort: 4317
+              hostPort: 14317
+              protocol: TCP
+            - name: otlp-http
+              containerPort: 4318
+              hostPort: 14318
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          volumeMounts:
+            - name: agent-config
+              mountPath: /conf
+      volumes:
+        - name: agent-config
+          configMap:
+            name: edge-otel-agent-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: edge-otel-agent
+  namespace: observability
+  labels:
+    app.kubernetes.io/name: edge-otel-agent
+spec:
+  selector:
+    app.kubernetes.io/name: edge-otel-agent
+  ports:
+    - name: otlp-grpc
+      port: 4317
+      targetPort: 4317
+    - name: otlp-http
+      port: 4318
+      targetPort: 4318

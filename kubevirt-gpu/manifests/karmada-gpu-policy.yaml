@@ -1,0 +1,45 @@
+# Karmada PropagationPolicy for GPU-Bound KubeVirt VirtualMachines
+# Places the VirtualMachine + its NodePort Service onto 1 healthy GPU-enabled edge cluster,
+# and automatically fails over the VM to another healthy edge cluster if the active cluster goes offline.
+apiVersion: policy.karmada.io/v1alpha1
+kind: PropagationPolicy
+metadata:
+  name: gpu-vm-failover-policy
+  namespace: default
+spec:
+  resourceSelectors:
+    - apiVersion: kubevirt.io/v1
+      kind: VirtualMachine
+      name: gpu-inference-vm
+    - apiVersion: v1
+      kind: Service
+      name: gpu-vm-service
+  placement:
+    clusterAffinity:
+      labelSelector:
+        matchLabels:
+          k8s-playground.io/gpu-enabled: "true"
+    replicaScheduling:
+      replicaDivisionPreference: Weighted
+      replicaSchedulingType: Divided
+      weightPreference:
+        dynamicWeight: AvailableReplicas
+    spreadConstraints:
+      - spreadByField: cluster
+        maxGroups: 1
+        minGroups: 1
+  failover:
+    cluster:
+      purgeMode: Directly
+      decisionConditions:
+        tolerationSeconds: 20
+  # Cluster tolerations match Karmada's built-in cluster health taints with a short failover window
+  clusterTolerations:
+    - key: cluster.karmada.io/not-ready
+      operator: Exists
+      effect: NoExecute
+      tolerationSeconds: 20
+    - key: cluster.karmada.io/unreachable
+      operator: Exists
+      effect: NoExecute
+      tolerationSeconds: 20

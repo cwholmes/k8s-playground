@@ -1,0 +1,99 @@
+# GPU-Bound KubeVirt VirtualMachine + Edge NodePort Service
+# - Propagated from k8s-main via Karmada (see manifests/karmada-gpu-policy.yaml)
+# - Carries gpu.k8s-playground.io/count="1" so mock-gpu-webhook injects nvidia.com/gpu=1
+#   into the virt-launcher compute container and kubelet allocates a GPU via mock-gpu-plugin.
+# - On real bare-metal NVIDIA GPU nodes, replace the annotation with spec.domain.devices.gpus.
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: gpu-inference-vm
+  namespace: default
+  labels:
+    app: gpu-inference-vm
+    kubevirt.io/vm: gpu-inference-vm
+    workload-class: gpu-edge-vm
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        app: gpu-inference-vm
+        kubevirt.io/vm: gpu-inference-vm
+      annotations:
+        gpu.k8s-playground.io/count: "1"
+        gpu.k8s-playground.io/resource: "nvidia.com/gpu"
+    spec:
+      evictionStrategy: LiveMigrate
+      terminationGracePeriodSeconds: 10
+      nodeSelector:
+        k8s-playground.io/gpu-enabled: "true"
+      domain:
+        cpu:
+          cores: 1
+        resources:
+          requests:
+            memory: 256Mi
+        devices:
+          disks:
+            - name: containerdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          interfaces:
+            - name: default
+              masquerade: {}
+          rng: {}
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: containerdisk
+          containerDisk:
+            image: quay.io/kubevirt/alpine-container-disk-demo:v1.4.0
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            userData: |
+              #cloud-config
+              runcmd:
+                - |
+                  cat <<'EOF' >/usr/local/bin/gpu-vm-server.sh
+                  #!/bin/sh
+                  HOST="$(hostname)"
+                  IP="$(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | head -n1)"
+                  while true; do
+                    BODY="{\"status\":\"ok\",\"vm_name\":\"gpu-inference-vm\",\"hostname\":\"${HOST}\",\"vm_ip\":\"${IP}\",\"workload\":\"gpu-inference\",\"timestamp\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+                    LEN=$(printf '%s' "$BODY" | wc -c)
+                    printf 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s' "$LEN" "$BODY" \
+                      | nc -l -p 8080 -w 2 >/dev/null 2>&1 || sleep 1
+                  done
+                  EOF
+                  chmod +x /usr/local/bin/gpu-vm-server.sh
+                  nohup /usr/local/bin/gpu-vm-server.sh >/var/log/gpu-vm-server.log 2>&1 &
+      readinessProbe:
+        tcpSocket:
+          port: 8080
+        initialDelaySeconds: 15
+        periodSeconds: 5
+        timeoutSeconds: 3
+---
+# Stable NodePort on each edge cluster reachable over WireGuard (10.100.0.<N+1>:30900)
+# by the control-plane vm-failover-router and Istio main-gateway.
+apiVersion: v1
+kind: Service
+metadata:
+  name: gpu-vm-service
+  namespace: default
+  labels:
+    app: gpu-inference-vm
+spec:
+  type: NodePort
+  selector:
+    kubevirt.io/vm: gpu-inference-vm
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      nodePort: 30900
+      protocol: TCP

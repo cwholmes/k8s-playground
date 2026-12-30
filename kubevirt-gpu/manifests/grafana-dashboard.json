@@ -1,0 +1,122 @@
+{
+  "dashboard": {
+    "id": null,
+    "uid": "kubevirt-gpu-edge-fleet",
+    "title": "KubeVirt GPU Edge Fleet — Clusters, GPUs & VM Failover",
+    "tags": ["kubevirt", "gpu", "dcgm", "edge", "failover"],
+    "timezone": "browser",
+    "schemaVersion": 39,
+    "refresh": "10s",
+    "panels": [
+      {
+        "id": 1,
+        "type": "stat",
+        "title": "Active Edge VM Cluster",
+        "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+        "targets": [
+          {
+            "expr": "controlplane_edge_vm_active == 1",
+            "legendFormat": "{{cluster}} ({{edge_pool}})"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "type": "stat",
+        "title": "Total VM Connection Failovers",
+        "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+        "targets": [
+          {
+            "expr": "sum(controlplane_vm_failover_total)",
+            "legendFormat": "Failovers"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "type": "stat",
+        "title": "Healthy Edge GPUs",
+        "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+        "targets": [
+          {
+            "expr": "sum(mock_gpu_device_healthy)",
+            "legendFormat": "Healthy GPUs"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "type": "stat",
+        "title": "Running KubeVirt VMIs",
+        "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+        "targets": [
+          {
+            "expr": "sum(kubevirt_vmi_phase_count{phase=\"running\"})",
+            "legendFormat": "Running VMIs"
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "type": "timeseries",
+        "title": "GPU Utilization (%) by Edge Cluster & GPU (DCGM)",
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+        "targets": [
+          {
+            "expr": "DCGM_FI_DEV_GPU_UTIL",
+            "legendFormat": "{{cluster}} / {{Hostname}} / gpu{{gpu}} ({{modelName}})"
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "type": "timeseries",
+        "title": "GPU Framebuffer Memory Used (MiB) & Temperature (C)",
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+        "targets": [
+          {
+            "expr": "DCGM_FI_DEV_FB_USED",
+            "legendFormat": "VRAM MiB — {{cluster}} gpu{{gpu}}"
+          },
+          {
+            "expr": "DCGM_FI_DEV_GPU_TEMP",
+            "legendFormat": "Temp C — {{cluster}} gpu{{gpu}}"
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "type": "timeseries",
+        "title": "GPU XID Hardware Faults & Health State",
+        "gridPos": { "h": 7, "w": 12, "x": 0, "y": 12 },
+        "targets": [
+          {
+            "expr": "DCGM_FI_DEV_XID_ERRORS",
+            "legendFormat": "XID Error — {{cluster}} gpu{{gpu}}"
+          },
+          {
+            "expr": "mock_gpu_device_healthy",
+            "legendFormat": "Healthy (1/0) — {{cluster}} gpu{{gpu}}"
+          }
+        ]
+      },
+      {
+        "id": 8,
+        "type": "timeseries",
+        "title": "Control-Plane Tunnel VM Probe Health & Latency (ms)",
+        "gridPos": { "h": 7, "w": 12, "x": 12, "y": 12 },
+        "targets": [
+          {
+            "expr": "controlplane_edge_vm_probe_latency_ms",
+            "legendFormat": "Probe Latency ms — {{cluster}}"
+          },
+          {
+            "expr": "controlplane_edge_vm_target_healthy",
+            "legendFormat": "Target Healthy — {{cluster}}"
+          }
+        ]
+      }
+    ]
+  },
+  "overwrite": true
+}

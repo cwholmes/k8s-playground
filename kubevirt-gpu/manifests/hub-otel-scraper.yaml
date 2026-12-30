@@ -1,0 +1,82 @@
+# Hub-side OTel Collector scraper on k8s-main
+# Scrapes control-plane VM failover router metrics (:8095/metrics) and forwards them via OTLP
+# into the central OTel Collector -> Grafana LGTM stack.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hub-failover-metrics-scraper-config
+  namespace: observability
+data:
+  scraper.yaml: |
+    receivers:
+      prometheus:
+        config:
+          scrape_configs:
+            - job_name: "vm-failover-router"
+              scrape_interval: 10s
+              static_configs:
+                - targets: ["vm-failover-router.kubevirt-hub.svc.cluster.local:8095"]
+
+    processors:
+      resource:
+        attributes:
+          - key: k8s.cluster.name
+            value: "k8s-main"
+            action: upsert
+          - key: workload.tier
+            value: "cloud"
+            action: upsert
+      batch:
+        timeout: 5s
+
+    exporters:
+      otlp:
+        endpoint: otel-collector-opentelemetry-collector.observability.svc.cluster.local:4317
+        tls:
+          insecure: true
+
+    service:
+      pipelines:
+        metrics:
+          receivers: [prometheus]
+          processors: [resource, batch]
+          exporters: [otlp]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hub-failover-metrics-scraper
+  namespace: observability
+  labels:
+    app.kubernetes.io/name: hub-failover-metrics-scraper
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hub-failover-metrics-scraper
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hub-failover-metrics-scraper
+    spec:
+      nodeSelector:
+        workload-tier: "cloud"
+      containers:
+        - name: otel-scraper
+          image: otel/opentelemetry-collector-contrib:0.111.0
+          args:
+            - "--config=/conf/scraper.yaml"
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /conf
+      volumes:
+        - name: config
+          configMap:
+            name: hub-failover-metrics-scraper-config
